@@ -306,6 +306,14 @@ Phase 1 定题与框架（理论框架在前，文献综述在后）→ Phase 2 
 → Phase 4 证据卡（`review_pipeline.py`）→ Phase 5 理论追溯 → Phase 6 写作
 （引用直接写（作者，年份）链接）→ Phase 7 质检（`review_check.py` 0 broken 才交付）。
 
+## 持续迭代（本 skill 的维护节奏）
+
+- 每次实战复盘后，把踩坑追加到 `evals/lessons.md`（一行：日期 | 场景 | 踩坑 | 已固化规则）；
+- 能变成规则的立刻改本文件或 `references/` 对应章节；
+- 每季度或每次大改后跑一轮 darwin-skill 结构体检（优化前先读 `evals/lessons.md`；
+  不可协商边界写进优化指令）；配对多数决 keep/revert，回归以 `review_check.py` PASS 为准。
+- 测试用例在 `evals/prompts.md`（E1–E8）与 `test-prompts.json`（darwin 用）。
+
 ## 失败模式与回退
 
 遇到下表情形，按「触发条件 → 一线修复 → 仍失败兜底」三步处理；兜底后仍无解就停下报用户。
