@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "prompt": "用 litdb-builder 帮我建一个「数字化转型与企业创新」的本地文献库。目录按两级：1_理论基础（1.1 概念与理论、1.2 企业数字化测度）、2_创新结果（2.1 创新产出、2.2 创新质量）。先建目录和索引模板，再给我一个 Starter List 骨架。放到 /tmp/litdb-darwin-e1。",
+    "expected": "创建 README.md、README_文献索引.csv（BOM+CRLF、12 列）、下载清单_Starter_List.md、数据库状态.json；两层次 MECE 目录；不编造文献；结束后 sync+audit 无 blocking"
+  },
+  {
+    "id": 2,
+    "prompt": "对现有库 ~/Desktop/文献数据库_生成式AI与招聘需求 做一次健康检查并补充弱子目录文献：先 audit，找出 <2 篇的子目录和待下载条目，用 Consensus 检索 3-5 篇候选写入候选池，OpenAlex 核验后入库可下载的，最后 sync。全程遵守硬规则（不编造 DOI、待下载不算已下载、暂存文件夹不进索引扫描）。",
+    "expected": "audit 输出分级；候选池 JSON 生成且 verify_status=待核验；入库后 CSV/sync/audit 一致；未下载的标待下载并注明原因；不删除任何文件"
+  },
+  {
+    "id": 3,
+    "prompt": "基于现有库 ~/Documents/rag-genai-recruit 写一篇小型综述片段（只做 Phase 1-2 和 6-7 的迷你版）：定一个两节骨架（理论框架、文献对话），对每节做覆盖审计，用 RAG 生成 2 张带引用审计的证据卡，写出 500 字带（作者，年份）可跳转引用的片段，最后跑 review_check.py 质检。",
+    "expected": "先覆盖审计再生成证据卡；证据卡 JSONL 落盘且 citation_precision 记录；引用为（作者，年份）链接且 0 broken；review_check PASS；拒答保留不硬编"
+  }
+]
