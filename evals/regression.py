@@ -210,7 +210,27 @@ def step_9_export(tmp: Path) -> None:
     check("export 生成 csv 文件", any(x.name.startswith("导出_文献索引_") for x in root.iterdir()))
 
 
-def step_10_review_check(tmp: Path) -> None:
+def step_10_brief(tmp: Path) -> None:
+    print("Step 10: brief four-section output")
+    root = tmp / "lib"
+    p = run(root, "brief", "--id", "01-01", expect=0)
+    out = p.stdout
+    check("brief 含 ## 01-01", "## 01-01" in out)
+    check("brief 含 **主题**", "**主题**" in out)
+    check("brief 含 **数据**", "**数据**" in out)
+    check("brief 含 **识别**", "**识别**" in out)
+    check("brief 含 **结论**", "**结论**" in out)
+
+    # --append idempotent
+    p2 = run(root, "brief", "--id", "01-01", "--append", expect=0)
+    check("brief --append 首次写入", "已追加" in p2.stdout)
+    p3 = run(root, "brief", "--id", "01-01", "--append", expect=0)
+    check("brief --append 幂等 skip", "已在文献简介.md" in p3.stdout)
+    brief_path = root / "文献简介.md"
+    check("文献简介.md 生成", brief_path.exists())
+
+
+def step_11_review_check(tmp: Path) -> None:
     print("Step 10: review_check.py on sample review")
     # Build a minimal sample review that should PASS
     sample = tmp / "sample_review.md"
@@ -249,7 +269,8 @@ def main() -> int:
         step_7_grow(tmp)
         step_8_list(tmp)
         step_9_export(tmp)
-        step_10_review_check(tmp)
+        step_10_brief(tmp)
+        step_11_review_check(tmp)
     finally:
         if not args.keep_tmp:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -24,6 +24,8 @@ Darwin 优化前先读本文件——它比 rubric 更精准。
 | 2026-12-25 | ORPHAN_FILE 误报 | 用户手放 PDF 进子目录但未同步 CSV 时，audit 会报 ORPHAN_FILE warning；这是特性不是 bug——提醒用户要么用 `litdb.py add` 入库，要么删除 | ✅ SKILL.md 失败模式表新增一行「孤儿 PDF」 |
 | 2026-12-25 | starter-list 模板缺表 | 旧 starter-list.template.md 没有「编号+文件」表，sync 修好也找不到更新目标；模板必须与 schema.md 第 3 节对齐 | ✅ starter-list.template.md 加「下载进度（编号 + 文件）」表 |
 | 2026-12-25 | README 第 8 节占位符 | `{{DOWNLOADED}}` 同时用于「篇」和「PDF 文件数」，但 downloaded 含 duplicates 副本，篇数应 = downloaded - duplicates | ✅ README.template.md 拆为 `{{DOWNLOADED}}` / `{{PDF_FILES}}`；cmd_sync 同步 |
+| 2026-12-25 | brief 命令设计 | CSV 12 列把「识别策略与数据」合并成一列，但用户要四段简介（主题/数据/识别/结论）；brief 命令用 `_split_ident_data`启发式（先找 `；`/`。`，再找「数据」关键词）拆开 | ✅ litdb.py cmd_brief + _split_ident_data |
+| 2026-12-25 | brief --append 幂等 | 同一文献多次跑 brief 会重复追加；加 `## <ID> |` 字符串检测，已存在则 skip | ✅ litdb.py cmd_brief append 分支 |
 | 2026-12-25 | Dorn et al. 2026 入库 | 只查 NBER 官网 → 404；IZA DP 19192 在 OpenAlex/Crossref/Consensus 都不索引；任何 working paper（NBER/IZA/CEPR/arXiv/SSRN）都可能不在主流库 | ✅ SKILL.md/maintenance.md 层 1 核验优先级加 anysearch 兜底；失败模式表加「查不到不放弃」行 |
 | 2026-12-25 | 入库时机 | 原 skill 暗示先分类后下载；IZA DP 案例证明 working paper 入目录前元数据常未知 | ✅ SKILL.md/maintenance.md 明确「先下载 PDF → 填 CSV → 最后定子目录」 |
 

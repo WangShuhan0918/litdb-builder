@@ -139,9 +139,11 @@ CSV 固定 12 列（UTF-8 BOM + CRLF），完整字段语义见 `references/sche
 读取状态 → validate → 缺口分析
 → 层0 广泛检索（Consensus/Undermind/OpenAlex/CNKI，撒 10–20 个候选）
 → 候选池预筛（贴合度/期刊级别/研究细节/共识信号，留 5–10 篇）
-→ 层1 核验（≥2 来源交叉确认）→ 下载 PDF
-→ 校验 → 移动/重命名 → CSV 回填 → sync → 写 growth log → audit
+→ 层1 核验（≥2 来源交叉确认，anysearch 兜底）→ 下载 PDF
+→ 校验 → 移动/重命名 → CSV 回填 → sync → brief 四段简介 → 写 growth log → audit
 ```
+
+**brief 四段简介**：每篇入库后跑 `litdb.py brief --id XX-YY [--pdf <路径>] --append`，输出「主题 / 数据 / 识别 / 结论」四段，追加到 `<root>/文献简介.md`。这是给导师和综述写作用的速查卡，不入 CSV 12 列Schema。
 
 层 0 的候选池用 `litdb.py discover` 落盘为 `候选池.json`（全部 `verify_status=待核验`），预筛后才进层 1；候选池内容永远不直接进 CSV。工具分工：Consensus 查英文 SSCI/SCI（研究问题式检索，带研究细节与共识判定）；Undermind 处理交叉领域/深机制选题（慢，一次一个）；中文文献一律走 CNKI。详见 `references/maintenance.md` 第 4 节。
 
@@ -229,6 +231,7 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 | `litdb.py export` | 导出引用清单 | `--format markdown`（默认，按总目录分组）或 `--format csv` |
 | `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source consensus\|undermind\|openalex\|cnki\|manual` |
 | `litdb.py add` | 单条入库 | `--row '<JSON 12 列>'` |
+| `litdb.py brief` | 生成文献简介（主题/数据/识别/结论 四段式） | `--id XX-YY`（可多次） `--pdf <路径>`（提取首页摘要补充） `--append`（追加到 `文献简介.md`，幂等） |
 
 `grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。
 

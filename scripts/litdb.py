@@ -1219,8 +1219,129 @@ def cmd_grow(args) -> int:
     print(f"  1. 用 litdb.py discover --root <root> --subdir <最弱子目录> --question '<研究问题>' 铺候选池")
     print(f"  2. 层 1 核验（≥2 来源交叉确认）")
     print(f"  3. 用 litdb.py add --root <root> --row '{{...JSON...}}' 入库")
-    print(f"  4. litdb.py sync --root <root> --log")
-    print(f"  5. litdb.py audit --root <root>")
+    print(f"  4. litdb.py brief --root <root> --id <编号> 生成文献简介")
+    print(f"  5. litdb.py sync --root <root> --log")
+    print(f"  6. litdb.py audit --root <root>")
+    return 0
+
+
+def _split_ident_data(field: str) -> tuple[str, str]:
+    """Split the combined 识别策略与数据 CSV field into (识别, 数据).
+
+    The CSV has a single column 「识别策略与数据」that mixes both. For the
+    four-section brief we need them separate. Heuristic:
+    - If the field contains 「；」 or 「。」, split at the first occurrence;
+      left part = 识别, right part = 数据.
+    - Else if it contains 「数据」 or 「样本」 keyword, split there.
+    - Else return (field, "") and let the brief caller fall back.
+    """
+    f = (field or "").strip()
+    if not f:
+        return "", ""
+    for sep in ("；", ";", "。"):
+        idx = f.find(sep)
+        if idx > 0:
+            return f[:idx].strip(), f[idx + 1:].strip()
+    # keyword fallback
+    for kw in ("数据", "样本", "队列", "面板"):
+        idx = f.find(kw)
+        if idx > 0:
+            return f[:idx].strip(), f[idx:].strip()
+    return f, ""
+
+
+def cmd_brief(args) -> int:
+    """Generate a four-section brief (主题/数据/识别/结论) for one or more papers.
+
+    Reads the CSV row for the given ID(s). If --pdf is provided, extracts the
+    first-page text to enrich the brief; otherwise uses only CSV metadata.
+    Output goes to stdout; with --append, also appended to <root>/文献简介.md.
+    """
+    root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
+    try:
+        csv_info = read_csv(root)
+    except Exception as exc:
+        print(f"[error] {exc}")
+        return 2
+    by_id = {r[0].strip(): row_map(r) for r in csv_info["rows"] if r}
+
+    ids = args.id or []
+    if not ids:
+        ids = sorted(by_id.keys())
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        print(f"[error] 未找到编号：{', '.join(missing)}")
+        return 2
+
+    sections = []
+    for cid in ids:
+        r = by_id[cid]
+        title = _row_get(r, "标题")
+        top = _row_get(r, "所属总目录")
+        sub = _row_get(r, "所属子目录")
+        year = _row_get(r, "年份")
+        first_author = _row_get(r, "第一作者")
+        venue = _row_get(r, "期刊")
+        level = _row_get(r, "期刊级别(CSSCI/SSCI/SCI)")
+        remark = _row_get(r, "备注")
+        core = _row_get(r, "核心机制或结论")
+        ident_data = _row_get(r, "识别策略与数据")
+        ident, data = _split_ident_data(ident_data)
+        fn = _row_get(r, "文件名")
+        doi_m = re.search(r"10\.\d{4,9}/[^\s；;，,、。]+", remark)
+        doi = doi_m.group(0) if doi_m else "待核实"
+
+        # Optional PDF first-page enrichment
+        pdf_text = ""
+        if args.pdf:
+            pdf_path = Path(args.pdf)
+            if pdf_path.exists():
+                try:
+                    import pypdf
+                    reader = pypdf.PdfReader(str(pdf_path))
+                    pdf_text = (reader.pages[0].extract_text() or "")[:1500]
+                except Exception as exc:
+                    print(f"[warning] PDF 提取失败：{exc}")
+
+        lines = [f"## {cid} | {title}", ""]
+        lines.append(f"**主题**：{title}（{sub}）")
+        lines.append("")
+        lines.append(f"**数据**：{data or ident_data or '（CSV 未填，请补充）'}")
+        lines.append("")
+        lines.append(f"**识别**：{ident or '（CSV 未填，请补充）'}")
+        lines.append("")
+        lines.append(f"**结论**：{core or '（CSV 未填，请补充）'}")
+        lines.append("")
+        lines.append(f"**元数据**：{first_author} {year} · {venue} · {level} · DOI {doi}")
+        lines.append(f"**位置**：{top} / {sub} · 文件 {fn or '待下载'}")
+        lines.append("")
+        if pdf_text:
+            lines.append("--- 摘要摘录（PDF 首页，前 800 字）---")
+            lines.append(pdf_text[:800])
+            lines.append("")
+        sections.append("\n".join(lines))
+
+    out = "\n".join(sections)
+    print(out)
+
+    if args.append:
+        brief_path = root / "文献简介.md"
+        existing = brief_path.read_text(encoding="utf-8") if brief_path.exists() else "# 文献简介\n\n"
+        # Avoid duplicate entries: skip if ID already present
+        if any(f"## {cid} |" in existing for cid in ids):
+            dupes = [cid for cid in ids if f"## {cid} |" in existing]
+            print(f"[skip] 已在文献简介.md 中：{', '.join(dupes)}")
+            still_new = [cid for cid in ids if f"## {cid} |" not in existing]
+            if not still_new:
+                return 0
+            ids = still_new
+        new_text = existing.rstrip("\n") + "\n\n" + "\n".join(sections) + "\n"
+        write_bytes(brief_path, new_text.encode("utf-8"), backup=True)
+        print(f"\n已追加到 {brief_path}")
     return 0
 
 
@@ -1295,6 +1416,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_grow.add_argument("--root", required=True)
     p_grow.add_argument("--batch", type=int, default=5, help="每批入库篇数（默认 5，符合 5–10 纪律）")
     p_grow.set_defaults(func=cmd_grow)
+
+    p_brief = sub.add_parser("brief", help="生成文献简介（主题/数据/识别/结论 四段式）")
+    p_brief.add_argument("--root", required=True)
+    p_brief.add_argument("--id", action="append", default=[], help="文献编号，可多次出现；如不填则输出全部")
+    p_brief.add_argument("--pdf", default=None, help="PDF 路径；提供后提取首页摘要补充简介")
+    p_brief.add_argument("--append", action="store_true", help="追加到 <root>/文献简介.md（已存在则跳过）")
+    p_brief.set_defaults(func=cmd_brief)
 
     return parser
 
