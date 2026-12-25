@@ -13,6 +13,17 @@ Darwin 优化前先读本文件——它比 rubric 更精准。
 | 2026-12-22 | 增量索引 | abstract-only chunk 无 CSV 行导致 doc_id=unknown | ✅ review-workflow 硬规则 4 |
 | 2026-12-22 | 证据卡生成 | glm thinking 吃满 max_tokens 致无参考文献行 | ✅ review_pipeline 截断重试（硬规则 7 配套） |
 | 2026-12-22 | Darwin E1 干跑 | `<(...)` 进程替换无 .json 后缀，taxonomy 被当 markdown 解析报非法目录名 | ✅ SKILL.md 失败模式表第 2 行 |
+| 2026-12-23 | RP 综述 RAG 核验 | 显式 doc_id 过滤叠加自动 doc_hint 交集空；is_header_footer `DOU?\b`+IGNORECASE 丢含 "do " 的正文行 | ✅ citation-audit-pointers 常见坑 |
+| 2026-12-23 | 证据指针定位 | `search_for` 对中文块内空格/弯引号/连字符断行/软连字符/脚注上标失败 | ✅ citation-audit-pointers 字符流规范化匹配 |
+| 2026-12-23 | PDF 引用可点击 | WPS 不认 GoToR 页码、不跟随 `file://` URI（把 `x.pdf#page=21` 当文件名） | ✅ GoToR 指向单页摘录 |
+| 2026-12-23 | LaTeX `\href{...#page=}` | `#` 触发 Illegal parameter number；detokenize/urldef 也不行 | ✅ 一律 PDF 后处理 |
+| 2026-12-24 | 证据指针定位 | LLM 挑中方法描述句（“基于此，本文利用…”）不支撑论断实质分句；`page` 与 quote 所在页不一致 | ✅ citation-audit-pointers 阶段 2 人工复核 |
+| 2026-12-24 | 可点击引用 | WPS 沙盒应用：外部 GoToR 打开要授权弹窗、URI 不跟随、GoToR 页码不生效 | ✅ 摘录内嵌 RP PDF 末尾 + 文档内 GoTo + Back 链接 |
+| 2026-12-25 | litdb.py sync starter-list | 「编号+文件」表更新循环遇空行 break，模板表后无空行但实际生成时 `{{SECTIONS}}` 后接 `\n\n## 填写说明`，表后就是空行 → 永远更新不进去 | ✅ litdb.py cmd_sync 改为「连续 2 个非表行才 break」 |
+| 2026-12-25 | root_within_allowed | macOS `/tmp` 是 `/private/tmp` 的 symlink；`Path("/tmp").resolve()` 与 `Path(tempfile.gettempdir()).resolve()` 通常相等，但库若放在 `/var/folders/...`（ tempfile 真实目录）会误拦 | ✅ litdb.py root_within_allowed 同时允许 home、/tmp、tempfile.gettempdir() 三者 resolve 后的路径 |
+| 2026-12-25 | ORPHAN_FILE 误报 | 用户手放 PDF 进子目录但未同步 CSV 时，audit 会报 ORPHAN_FILE warning；这是特性不是 bug——提醒用户要么用 `litdb.py add` 入库，要么删除 | ✅ SKILL.md 失败模式表新增一行「孤儿 PDF」 |
+| 2026-12-25 | starter-list 模板缺表 | 旧 starter-list.template.md 没有「编号+文件」表，sync 修好也找不到更新目标；模板必须与 schema.md 第 3 节对齐 | ✅ starter-list.template.md 加「下载进度（编号 + 文件）」表 |
+| 2026-12-25 | README 第 8 节占位符 | `{{DOWNLOADED}}` 同时用于「篇」和「PDF 文件数」，但 downloaded 含 duplicates 副本，篇数应 = downloaded - duplicates | ✅ README.template.md 拆为 `{{DOWNLOADED}}` / `{{PDF_FILES}}`；cmd_sync 同步 |
 
 ## 迭代节奏（固化为长期习惯）
 
