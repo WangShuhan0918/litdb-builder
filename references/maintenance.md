@@ -87,10 +87,13 @@
 
 优先级：
 
-1. CNKI/CSSCI 原刊记录；
-2. OpenAlex / Crossref（DOI、作者、年份、期刊、卷期、页码）；
-3. 期刊 OA 页面、作者主页、机构仓储；
-4. 综述/教科书/Consensus/Undermind 报告只作线索，不直接作为入库论文。
+1. **anysearch 全网检索**（元数据未知时首选）：输入标题/作者/关键词，命中期刊官网、NBER/IZA/CEPR/SSRN、arXiv、Google Scholar 等，直接拿 DOI/卷期/页码；
+2. CNKI/CSSCI 原刊记录（中文文献优先）；
+3. OpenAlex / Crossref（DOI、作者、年份、期刊、卷期、页码）；
+4. 期刊 OA 页面、作者主页、机构仓储；
+5. 综述/教科书/Consensus/Undermind 报告只作线索，不直接作为入库论文。
+
+**入目录时机**：先下载 PDF，再填 CSV 元数据，最后才定子目录——不要先分类后找文献。working paper（NBER/IZA/CEPR/arXiv/SSRN）常不在 OpenAlex/Crossref 全索引，anysearch 是兜底通道。
 
 核验字段：
 
@@ -136,6 +139,8 @@ python3 litdb.py discover \
 ```
 
 下一轮 grow 从 `候选池.json` 读取，逐条走层 1 核验；核验通过的进下载流程，未通过的把 `verify_status` 改为“不收（理由）”，留痕不删除。
+
+**层 1 兜底**：working paper（NBER/IZA/CEPR/arXiv/SSRN）常不在 OpenAlex/Crossref 全索引，Consensus 也可能漏收。此时用 `anysearch` 全网检索（标题 + 作者 + 关键词），命中期刊官网 / arXiv / SSRN / 作者主页后直接拿 DOI/卷期/页码；仍查不到才标「待核实」。**不要因为数据库查不到就放弃入库**。
 
 ## 5. 下载集成
 

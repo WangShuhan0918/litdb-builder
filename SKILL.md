@@ -113,40 +113,21 @@ python3 <skill_dir>/scripts/litdb.py init \
 └── 数据库状态.json
 ```
 
-CSV 固定 12 列，UTF-8 BOM + CRLF：
-
-```text
-编号,所属总目录,所属子目录,文件名,年份,第一作者,期刊,期刊级别(CSSCI/SSCI/SCI),标题,核心机制或结论,识别策略与数据,备注
-```
-
-命名规范：
-
-```text
-年份_第一作者_期刊缩写_短标题.pdf
-```
-
-- 第一作者：中文姓全拼 + 名首字母，如 `CaiZY`；英文姓全拼 + 名首字母，如 `GlaeserJK`。
-- 期刊缩写：中文用拼音首字母，如 `JJYJ`、`GLSJ`、`JXJ`；英文用官方常用缩写。
-- 短标题 6–12 个字/词，不用空格、斜杠、冒号、问号、括号。
-- `文件名=待下载` 表示未入库，不能当作已下载。
+CSV 固定 12 列（UTF-8 BOM + CRLF），完整字段语义见 `references/schema.md` 第 1 节。文件名规范 `年份_第一作者_期刊缩写_短标题.pdf`（如 `2022_WanGH_JJYJ_城乡分割与消费.pdf`），完整规则也见 schema.md 第 4 节。**`文件名=待下载` 表示未入库，不能当作已下载。**
 
 `init` 不覆盖已有文件。若根目录已存在，要求用户换路径或显式 `--force`；即使 `--force`，也会先备份。
 
 ## Starter List（Phase 3）
 
-每个子目录推荐 **2–3 篇**代表性文献。格式：
-
-| 编号 | 作者 | 年份 | 标题 | 期刊 | 入库理由 | 验证状态 |
-|---|---|---|---|---|---|---|
-| `01-01` | ... | ... | ... | ... | 为什么收它 | `已核验` / `待核实` |
+每个子目录推荐 **2–3 篇**代表性文献。表格列与 CSV schema 对齐（编号/所属子目录/年份/第一作者/期刊/期刊级别/标题/核心机制或结论/文件），完整格式见 `references/schema.md` 第 3 节。
 
 要求：
 
 - 优先 CSSCI/SSCI/SCI 中的高影响、经典或近 5 年高被引论文；
 - 每篇至少通过 OpenAlex、Crossref 或 CNKI 中的一条记录核验；
-- 不能编造标题、作者、年份、期刊、DOI；不确定的字段写“待核实”；
+- 不能编造标题、作者、年份、期刊、DOI；不确定的字段写「待核实」；
 - 一篇论文只进一个子目录；跨维度论文放最具体的子目录；
-- 方法类论文可以同时出现在方法目录和实质目录，但要标“方法角色 / 实质角色”。
+- 方法类论文可以同时出现在方法目录和实质目录，但要标「方法角色 / 实质角色」。
 
 把结果写入 `下载清单_Starter_List.md`，同时把对应行写入 `README_文献索引.csv`（`文件名` 先填 `待下载`）。
 
@@ -194,10 +175,13 @@ CSV 固定 12 列，UTF-8 BOM + CRLF：
 
 优先级：
 
-1. CNKI/CSSCI 原刊记录；
-2. OpenAlex / Crossref（DOI、作者、年份、期刊、卷期、页码）；
-3. 期刊 OA 页面或作者主页（PDF 来源）；
-4. Consensus/Undermind 报告只作线索，其元数据偶尔不准，不作为核验来源。
+1. **anysearch 全网检索**（元数据未知时首选）：输入标题/作者/关键词，命中期刊官网、NBER/IZA/CEPR/SSRN、arXiv、Google Scholar 等，直接拿 DOI/卷期/页码；
+2. CNKI/CSSCI 原刊记录（中文文献优先）；
+3. OpenAlex / Crossref（DOI、作者、年份、期刊、卷期、页码）；
+4. 期刊 OA 页面或作者主页（PDF 来源）；
+5. Consensus/Undermind 报告只作线索，其元数据偶尔不准，不作为核验来源。
+
+**入目录时机**：先下载 PDF，再填 CSV 元数据，最后才定子目录——不要先分类后找文献。working paper（NBER/IZA/CEPR/arXiv/SSRN）常不在 OpenAlex/Crossref 全索引，anysearch 是兜底通道。
 
 核验字段：标题、作者、年份、期刊、卷期、页码、DOI、摘要关键词。至少两条来源交叉确认；只有一条来源时标“待核实”。
 
@@ -293,10 +277,10 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
   配套脚本 `scripts/review_pipeline.py` 证据卡生成、`scripts/review_check.py` 质检）
 - **引用核验 / 证据指针工作流**：`references/citation-audit-pointers.md`（审计已有综述/开题报告：
   claims → RAG 核验修订 → 句子级证据指针 → PDF 可点击引用高亮）
-- CNKI 下载细节：`~/.agents/skills/cnki-download/SKILL.md`
-- CNKI 详情页元数据：`~/.agents/skills/cnki-paper-detail/SKILL.md`
-- CNKI 检索：`~/.agents/skills/cnki-search/SKILL.md`
-- CNKI 结果解析：`~/.agents/skills/cnki-parse-results/SKILL.md`
+- CNKI 下载细节：`~/.claude/skills/cnki-download/SKILL.md`
+- CNKI 详情页元数据：`~/.claude/skills/cnki-paper-detail/SKILL.md`
+- CNKI 检索：`~/.claude/skills/cnki-search/SKILL.md`
+- CNKI 结果解析：`~/.claude/skills/cnki-parse-results/SKILL.md`
 
 ## 文献综述模式
 
@@ -336,6 +320,7 @@ Phase 1 定题与框架（理论框架在前，文献综述在后）→ Phase 2 
 | CSV 列数不对 / BOM+CRLF 丢失 | 从备份恢复，或用 `litdb.py sync` 重写 | 备份坏文件为 `.bak`，报用户 |
 | 子目录 <2 篇 / 候选核验不过 | 回缺口分析换候选（层 0 重搜） | 接受缺口，在 `audit` 中如实标注 |
 | `sync`/`audit` 计数仍对不上 | 重新读 CSV 重算，核对编号唯一性 | 报告差异明细，等用户确认 |
+| 文献查不到 OpenAlex/Crossref/Consensus 记录（working paper 常见） | 用 `anysearch` 全网检索（标题+作者），命中期刊官网/NBER/IZA/SSRN/arXiv 即拿 DOI/卷期/页码 | 仍查不到标「待核实」，先入库留痕，别因为数据库漏索引就放弃 |
 
 ## 硬约束与反例（不可协商）
 
