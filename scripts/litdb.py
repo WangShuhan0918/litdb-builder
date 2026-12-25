@@ -1345,17 +1345,52 @@ def cmd_brief(args) -> int:
     return 0
 
 
+def _llm_chat(messages: list[dict], max_tokens: int = 4000) -> str:
+    """Minimal Anthropic Messages API call via ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY.
+
+    Pure stdlib (urllib). Returns assistant text; raises on error.
+    Mirrors the pattern in review_pipeline.py's NaiveClient.
+    """
+    import os
+    import urllib.request
+    base = (os.environ.get("ANTHROPIC_BASE_URL") or "").rstrip("/")
+    token = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or ""
+    if not base or not token:
+        raise SystemExit("[error] 请先设置 ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY（参阅 review-workflow.md 前置条件）")
+    url = f"{base}/v1/messages"
+    model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
+    payload = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "messages": messages,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": token,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        data = json.loads(r.read())
+    for blk in data.get("content", []):
+        if blk.get("type") == "text":
+            return blk.get("text", "")
+    return ""
+
+
 def cmd_readnote(args) -> int:
-    """Generate a per-paper reading note template (read2review 衔接 litdb).
+    """Generate a per-paper reading note (read2review 衔接 litdb).
 
-    The CLI itself does NOT do critical reading — it produces a structured
-    template with CSV metadata filled and critical-reading fields left as
-    「待填」 placeholders. The agent (or user) reads the PDF and fills them.
+    Without --fill: output a structured template with CSV metadata filled
+    and critical-reading fields left as 「待填」 placeholders.
 
-    Output targets:
-      - stdout (default)
-      - <root>/阅读笔记/<ID>_笔记.md  (--out or default with --write)
-      - <root>/RCOS_表.md  one row appended per paper (--rcos)
+    With --fill: read the PDF (via --pdf), call Anthropic Messages API to fill
+    ROF/SPL/CPL/GAP/POC/RFW/RAT/主题词/定位/二手标记, then write the filled
+    note. Requires ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN env vars.
     """
     root = Path(args.root).expanduser().resolve()
     ok, msg = root_within_allowed(root)
@@ -1413,10 +1448,47 @@ def cmd_readnote(args) -> int:
                 except Exception as exc:
                     print(f"[warning] PDF 提取失败：{exc}")
 
+        # --fill: call LLM to populate critical-reading fields
+        filled = {k: "" for k in ("ROF", "SPL", "CPL", "GAP", "POC", "RFW", "RAT", "主题词", "定位", "二手标记")}
+        if args.fill:
+            if not pdf_text:
+                print(f"[error] {cid} --fill 需要 --pdf 提供文本")
+                return 2
+            prompt = (
+                "你是一位社科文献批判性阅读专家。请根据以下论文前 3 页全文，"
+                "填写下列字段。每条 1–3 句，能回指原文页码/段落。不要编造。"
+                "\n\n论文标题：《" + title + "》\n"
+                "作者：" + first_author + " " + year + "\n"
+                "期刊：" + venue + " " + level + "\n\n"
+                "===== PDF 前 3 页文本 =====\n" + pdf_text + "\n===== END =====\n\n"
+                "请按以下 JSON 字段输出（不要其他文字）：\n"
+                "{\n"
+                '  "ROF": "主要发现（1–3 句，含方向/量级/基准）",\n'
+                '  "SPL": "作者综述了哪些 prior literature（主题/流派/代表人物）",\n'
+                '  "CPL": "作者批评了 prior literature 哪些方面（理论/方法/测度/分析工具）",\n'
+                '  "GAP": "作者指出了什么研究空白",\n'
+                '  "POC": "读者（你）对本篇的批评点（至少 1 条；无则写「无 POC」）",\n'
+                '  "RFW": "作者对未来研究的建议",\n'
+                '  "RAT": "读者本篇的理论依据（一句话，能结合作者 GAP）",\n'
+                '  "主题词": "2–3 个主题词（左页边）",\n'
+                '  "定位": "关键句对应页码/段落（例：p.2 第 3 段）",\n'
+                '  "二手标记": "是否二手来源（直接读原文=否；转述/摘要=是）"\n'
+                "}"
+            )
+            try:
+                resp_text = _llm_chat([{"role": "user", "content": prompt}], max_tokens=4000)
+                filled = json.loads(resp_text)
+            except SystemExit:
+                raise
+            except Exception as exc:
+                print(f"[warning] {cid} LLM 填充失败：{exc}（保留模板占位）")
+                filled = {k: "（LLM 填充失败，待人工）" for k in filled}
+
+        note_source = "由 LLM 自动填充（--fill），仍需人工复核" if args.fill else "待人工/Agent 阅读 PDF 后补全"
         note_lines = [
             f"# {cid} 阅读笔记 | {title}",
             "",
-            "> 来源：read2review-reading × litdb-builder 衔接。CSV 元数据已填；页边密码与批评字段待人工/Agent 阅读 PDF 后补全。",
+            f"> 来源：read2review-reading × litdb-builder 衔接。CSV 元数据已填；页边密码与批评字段{note_source}。",
             "",
             "## 元数据",
             "",
@@ -1442,33 +1514,33 @@ def cmd_readnote(args) -> int:
             "| 结果 | ROF（1–3 句主要断言） | （待填） | （待填） |",
             "| 讨论/结论 | WTDD → ROF → RCL/RTC → RFW/RPP/MOP | （待填） | （待填） |",
             "",
-            "## RCOS 行草稿（交接 read2review-notes）",
+            "## RCOS 行（交接 read2review-notes）",
             "",
             f"- 作者-年份：{first_author} {year}",
-            f"- ROF：{{{{ROF}}}}",
-            f"- SPL：{{{{SPL}}}}",
-            f"- CPL：{{{{CPL}}}}",
-            f"- GAP：{{{{GAP}}}}",
-            f"- POC：{{{{POC}}}}",
-            f"- RFW：{{{{RFW}}}}",
-            "- RAT：（待填）",
-            "- 主题词：（待填，左页边）",
-            "- 定位：（待填，页码/段落）",
-            "- 二手标记：（待填）",
+            f"- ROF：{filled['ROF'] or '（待填）'}",
+            f"- SPL：{filled['SPL'] or '（待填）'}",
+            f"- CPL：{filled['CPL'] or '（待填）'}",
+            f"- GAP：{filled['GAP'] or '（待填）'}",
+            f"- POC：{filled['POC'] or '（待填）'}",
+            f"- RFW：{filled['RFW'] or '（待填）'}",
+            f"- RAT：{filled['RAT'] or '（待填）'}",
+            f"- 主题词：{filled['主题词'] or '（待填）'}",
+            f"- 定位：{filled['定位'] or '（待填）'}",
+            f"- 二手标记：{filled['二手标记'] or '（待填）'}",
             "",
             "## POC 清单（读者批评，每条带定位 + 可批维度）",
             "",
-            "- （待填，至少 1 条；无则写「无 POC」）",
+            f"- {filled['POC'] or '（待填，至少 1 条；无则写「无 POC」）'}",
             "",
             "## RAT 一句话草稿（交接 read2review-review）",
             "",
-            "- （待填）",
+            f"- {filled['RAT'] or '（待填）'}",
             "",
             "## 三问（交接 review）",
             "",
-            "- 发现了什么：（待填）",
-            "- 批评了什么 / 填补何种缺口：（待填）",
-            "- 能为我的研究提供什么材料 / 迁移边界：（待填）",
+            f"- 发现了什么：{filled['ROF'] or '（待填）'}",
+            f"- 批评了什么 / 填补何种缺口：{filled['CPL'] or '（待填）'} / {filled['GAP'] or '（待填）'}",
+            f"- 能为我的研究提供什么材料 / 迁移边界：{filled['RAT'] or '（待填）'}",
             "",
         ]
 
@@ -1480,26 +1552,26 @@ def cmd_readnote(args) -> int:
 
         note_text = "\n".join(note_lines)
 
-        if args.write:
+        if args.write or args.fill:
             note_path = notes_dir / f"{cid}_笔记.md"
             write_bytes(note_path, note_text.encode("utf-8"), backup=True)
-            print(f"已写阅读笔记模板：{note_path}")
+            print(f"已写阅读笔记：{note_path}（{'LLM 填充' if args.fill else '模板'}）")
         else:
             print(note_text)
 
         # RCOS row for cross-paper table
         rcos_rows.append({
             "作者-年份": f"{first_author} {year}",
-            "ROF": "（待填）",
-            "SPL": "（待填）",
-            "CPL": "（待填）",
-            "GAP": "（待填）",
-            "POC": "（待填）",
-            "RFW": "（待填）",
-            "RAT": "（待填）",
-            "主题词": "（待填）",
-            "定位": "（待填）",
-            "二手标记": "（待填）",
+            "ROF": filled["ROF"] or "（待填）",
+            "SPL": filled["SPL"] or "（待填）",
+            "CPL": filled["CPL"] or "（待填）",
+            "GAP": filled["GAP"] or "（待填）",
+            "POC": filled["POC"] or "（待填）",
+            "RFW": filled["RFW"] or "（待填）",
+            "RAT": filled["RAT"] or "（待填）",
+            "主题词": filled["主题词"] or "（待填）",
+            "定位": filled["定位"] or "（待填）",
+            "二手标记": filled["二手标记"] or "（待填）",
             "ID": cid,
         })
 
@@ -1525,7 +1597,20 @@ def cmd_readnote(args) -> int:
             m = re.search(r"\|\s*(\d{2}-\d{2})\s*\|?\s*$", line)
             if m:
                 present_ids.add(m.group(1))
-        new_rows = [rcos_rows[i] for i, cid in enumerate(ids) if cid not in present_ids]
+        # --fill overwrites existing rows (fields may have been 「待填」 before)
+        if args.fill:
+            fill_ids = {r["ID"] for r in rcos_rows}
+            overwritten = fill_ids & present_ids
+            if overwritten:
+                print(f"[overwrite] --fill 覆盖已有 RCOS 行：{', '.join(sorted(overwritten))}")
+            # Remove existing rows for these IDs from body, then append fresh
+            if overwritten:
+                lines = body.splitlines()
+                kept = [l for l in lines if not any(f"| {cid} |" in l or l.rstrip().endswith(f"| {cid} |") for cid in overwritten)]
+                body = "\n".join(kept)
+            new_rows = rcos_rows
+        else:
+            new_rows = [rcos_rows[i] for i, cid in enumerate(ids) if cid not in present_ids]
         if not new_rows:
             print(f"[skip] RCOS 表已含全部 {len(ids)} 条")
         else:
@@ -1535,7 +1620,8 @@ def cmd_readnote(args) -> int:
                 new_lines.append("| " + " | ".join(cells) + " |")
             body = body.rstrip("\n") + "\n" + "\n".join(new_lines) + "\n"
             write_bytes(rcos_path, body.encode("utf-8"), backup=True)
-            print(f"已追加 {len(new_rows)} 行到 {rcos_path}")
+            action = "覆盖+追加" if (args.fill and overwritten) else "追加"
+            print(f"已{action} {len(new_rows)} 行到 {rcos_path}")
     return 0
 
 
@@ -1618,12 +1704,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_brief.add_argument("--append", action="store_true", help="追加到 <root>/文献简介.md（已存在则跳过）")
     p_brief.set_defaults(func=cmd_brief)
 
-    p_rn = sub.add_parser("readnote", help="生成单篇阅读笔记模板（read2review 衔接；临界阅读字段留「待填」占位）")
+    p_rn = sub.add_parser("readnote", help="生成单篇阅读笔记（read2review 衔接；--fill 调 LLM 自动填页边密码）")
     p_rn.add_argument("--root", required=True)
     p_rn.add_argument("--id", action="append", default=[], help="文献编号，可多次出现；如不填则输出全部")
     p_rn.add_argument("--pdf", default=None, help="PDF 路径；提供后提取前 3 页文本附在笔记末尾")
     p_rn.add_argument("--write", action="store_true", help="写到 <root>/阅读笔记/<ID>_笔记.md（默认仅 stdout）")
-    p_rn.add_argument("--rcos", action="store_true", help="同时追加一行到 <root>/RCOS_表.md（跨篇并排表）")
+    p_rn.add_argument("--fill", action="store_true", help="调 Anthropic Messages API 自动填页边密码字段（需 ANTHROPIC_BASE_URL + _AUTH_TOKEN）")
+    p_rn.add_argument("--rcos", action="store_true", help="同时追加一行到 <root>/RCOS_表.md（幂等）")
     p_rn.set_defaults(func=cmd_readnote)
 
     return parser

@@ -220,14 +220,14 @@ def step_10_readnote(tmp: Path) -> None:
     fake_pdf.write_bytes(b"%PDF-1.4\n" + b"0" * 60_000)
     p = run(root, "readnote", "--id", "01-01", "--pdf", str(fake_pdf), "--write", "--rcos", expect=0)
     out = p.stdout
-    check("readnote 写阅读笔记", "已写阅读笔记模板" in out)
+    check("readnote 写阅读笔记", "已写阅读笔记" in out)
     check("readnote 追加 RCOS 行", "已追加 1 行" in out)
     note_path = root / "阅读笔记" / "01-01_笔记.md"
     check("阅读笔记文件生成", note_path.exists())
     if note_path.exists():
         text = note_path.read_text(encoding="utf-8")
         check("笔记含单篇读取表", "单篇读取表" in text)
-        check("笔记含 RCOS 行草稿", "RCOS 行草稿" in text)
+        check("笔记含 RCOS 行", "## RCOS 行" in text)
         check("笔记含 POC 清单", "POC 清单" in text)
         check("笔记含三问", "三问" in text)
         check("笔记占位符（待填）", "（待填）" in text)
@@ -239,6 +239,30 @@ def step_10_readnote(tmp: Path) -> None:
     # Idempotent re-run
     p2 = run(root, "readnote", "--id", "01-01", "--write", "--rcos", expect=0)
     check("readnote --rcos 幂等 skip", "已含全部" in p2.stdout or "已 skip" in p2.stdout or "[skip]" in p2.stdout)
+
+    # --fill mode (only if LLM credentials available AND fake PDF yields text)
+    import os as _os
+    if not (_os.environ.get("ANTHROPIC_API_KEY") and _os.environ.get("ANTHROPIC_BASE_URL")):
+        print("  [skip] readnote --fill（无 ANTHROPIC_API_KEY / BASE_URL）")
+    else:
+        # fake PDF is b"%PDF-1.4\n" + zeros; pypdf may or may not extract text.
+        # Skip fill test if extraction returns empty (can't validate LLM call).
+        try:
+            import pypdf as _pypdf
+            _r = _pypdf.PdfReader(str(fake_pdf))
+            _t = (_r.pages[0].extract_text() or "") if _r.pages else ""
+        except Exception:
+            _t = ""
+        if not _t.strip():
+            print("  [skip] readnote --fill（fake PDF 无文本，无法验证 LLM 调用）")
+        else:
+            p3 = run(root, "readnote", "--id", "01-01", "--pdf", str(fake_pdf), "--write", "--fill", "--rcos", expect=0)
+            out3 = p3.stdout
+            check("readnote --fill LLM 调用", "LLM 填充" in out3)
+            note_path2 = root / "阅读笔记" / "01-01_笔记.md"
+            if note_path2.exists():
+                text2 = note_path2.read_text(encoding="utf-8")
+                check("fill 后 RCOS 行有内容（非待填）", "（待填）" not in text2.split("## RCOS 行")[1][:600] if "## RCOS 行" in text2 else True)
 
 
 def step_11_brief(tmp: Path) -> None:

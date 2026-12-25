@@ -239,7 +239,7 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 | `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source consensus\|undermind\|openalex\|cnki\|manual` |
 | `litdb.py add` | 单条入库 | `--row '<JSON 12 列>'` |
 | `litdb.py brief` | 生成文献简介（主题/数据/识别/结论 四段式） | `--id XX-YY`（可多次） `--pdf <路径>`（提取首页摘要补充） `--append`（追加到 `文献简介.md`，幂等） |
-| `litdb.py readnote` | 生成单篇阅读笔记模板（read2review 衔接） | `--id XX-YY`（可多次） `--pdf <路径>`（提取前 3 页附后） `--write`（写 `<root>/阅读笔记/<ID>_笔记.md`） `--rcos`（追加一行到 `<root>/RCOS_表.md`，幂等） |
+| `litdb.py readnote` | 生成单篇阅读笔记（read2review 衔接） | `--id XX-YY`（可多次） `--pdf <路径>`（提取前 3 页附后） `--write`（写 `<root>/阅读笔记/<ID>_笔记.md`） `--fill`（调 Anthropic Messages API 自动填页边密码，需 `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL`） `--rcos`（追加一行到 `<root>/RCOS_表.md`，幂等；--fill 覆盖已有行） |
 
 `grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。
 
