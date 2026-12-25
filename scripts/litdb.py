@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -102,17 +103,19 @@ def safe_component(name: str) -> bool:
 
 
 def root_within_allowed(root: Path) -> tuple[bool, str]:
-    """Guard: root must be inside user home or /tmp, else refuse.
+    """Guard: root must be inside user home, /tmp, or the OS temp dir, else refuse.
 
     Prevents accidental writes outside the literature-library area when a
-    typo'd or malicious --root is passed.
+    typo'd or malicious --root is passed. All paths are resolved (symlinks
+    followed, /tmp -> /private/tmp on macOS) before comparison, so aliases
+    are treated equivalently.
     """
     resolved = root.expanduser().resolve()
     home = Path.home().resolve()
-    allowed = [home, Path("/tmp")]
+    allowed = [home, Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()]
     if any(resolved == a or resolved.is_relative_to(a) for a in allowed):
         return True, str(resolved)
-    return False, f"根目录 {resolved} 不在用户主目录或 /tmp 下，拒绝操作"
+    return False, f"根目录 {resolved} 不在用户主目录或临时目录下，拒绝操作"
 
 
 def normalize_taxonomy(data) -> dict:
