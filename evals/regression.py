@@ -285,8 +285,23 @@ def step_11_brief(tmp: Path) -> None:
     check("文献简介.md 生成", brief_path.exists())
 
 
-def step_12_review_check(tmp: Path) -> None:
-    print("Step 10: review_check.py on sample review")
+def step_12_citation_audit_file(tmp: Path) -> None:
+    print("Step 12: citation-audit-pointers.md is first-class citizen")
+    skill_dir = SKILL_DIR
+    cap_path = skill_dir / "references" / "citation-audit-pointers.md"
+    check("citation-audit-pointers.md 存在", cap_path.exists())
+    if cap_path.exists():
+        text = cap_path.read_text(encoding="utf-8")
+        check("引用核验文件含 4 阶段", all(s in text for s in ("阶段 0", "阶段 1", "阶段 2", "阶段 3")))
+        check("引用核验文件提 GoToR", "GoToR" in text)
+        check("引用核验文件提 WPS 沙盒", "WPS" in text or "沙盒" in text)
+    skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    check("SKILL.md 路由节引用 citation-audit", "citation-audit-pointers.md" in skill_md)
+    check("SKILL.md 一等公民声明", "一等公民" in skill_md or "与 review-workflow 同级" in skill_md)
+
+
+def step_13_review_check(tmp: Path) -> None:
+    print("Step 13: review_check.py on sample review")
     # Build a minimal sample review that should PASS
     sample = tmp / "sample_review.md"
     pdf = tmp / "lib" / "1_理论基础" / "1.1_概念与理论"
@@ -326,7 +341,8 @@ def main() -> int:
         step_9_export(tmp)
         step_10_readnote(tmp)
         step_11_brief(tmp)
-        step_12_review_check(tmp)
+        step_12_citation_audit_file(tmp)
+        step_13_review_check(tmp)
     finally:
         if not args.keep_tmp:
             shutil.rmtree(tmp, ignore_errors=True)

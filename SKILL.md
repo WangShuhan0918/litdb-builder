@@ -287,7 +287,7 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 - **文献综述工作流**：`references/review-workflow.md`（写综述时按 Phase 1–7 走；
   配套脚本 `scripts/review_pipeline.py` 证据卡生成、`scripts/review_check.py` 质检）
 - **引用核验 / 证据指针工作流**：`references/citation-audit-pointers.md`（审计已有综述/开题报告：
-  claims → RAG 核验修订 → 句子级证据指针 → PDF 可点击引用高亮）
+  claims → RAG 核验修订 → 句子级证据指针 → PDF 可点击引用高亮；本 skill 一等公民工作流，与 review-workflow 同级）
 - CNKI 下载细节：`~/.claude/skills/cnki-download/SKILL.md`
 - CNKI 详情页元数据：`~/.claude/skills/cnki-paper-detail/SKILL.md`
 - CNKI 检索：`~/.claude/skills/cnki-search/SKILL.md`
@@ -311,6 +311,8 @@ Phase 1 定题与框架（理论框架在前，文献综述在后）→ Phase 2 
 → 阶段 2 句子级证据指针（quote 逐字校验 0 失配才交付）→ 阶段 3 PDF 引用加 GoToR 链接 →
 单页摘录（带黄色高亮）。要点：高亮用字符流规范化匹配找句子矩形；WPS 不认 URI/跳页，
 链接一律 GoToR 指**单页摘录**；重编译 PDF 后重跑 `pdf-links`（幂等）。
+
+本工作流是 litdb-builder 一等公民流程，与 review-workflow 同级；前置条件是文献库已通过 `litdb.py audit`（0 blocking）。
 
 ## 持续迭代（本 skill 的维护节奏）
 

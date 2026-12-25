@@ -26,6 +26,7 @@ Darwin 优化前先读本文件——它比 rubric 更精准。
 | 2026-12-25 | README 第 8 节占位符 | `{{DOWNLOADED}}` 同时用于「篇」和「PDF 文件数」，但 downloaded 含 duplicates 副本，篇数应 = downloaded - duplicates | ✅ README.template.md 拆为 `{{DOWNLOADED}}` / `{{PDF_FILES}}`；cmd_sync 同步 |
 | 2026-12-25 | brief 命令设计 | CSV 12 列把「识别策略与数据」合并成一列，但用户要四段简介（主题/数据/识别/结论）；brief 命令用 `_split_ident_data`启发式（先找 `；`/`。`，再找「数据」关键词）拆开 | ✅ litdb.py cmd_brief + _split_ident_data |
 | 2026-12-25 | brief --append 幂等 | 同一文献多次跑 brief 会重复追加；加 `## <ID> |` 字符串检测，已存在则 skip | ✅ litdb.py cmd_brief append 分支 |
+| 2026-12-25 | citation-audit-pointers 升级一等公民 | 文件原本 untracked；SKILL.md 路由节+阶段节已接但缺「一等公民」声明；regression 加 5 项校验（4 阶段/GoToR/WPS/路由/声明） | ✅ SKILL.md + regression.py step_12 |
 | 2026-12-25 | Dorn et al. 2026 入库 | 只查 NBER 官网 → 404；IZA DP 19192 在 OpenAlex/Crossref/Consensus 都不索引；任何 working paper（NBER/IZA/CEPR/arXiv/SSRN）都可能不在主流库 | ✅ SKILL.md/maintenance.md 层 1 核验优先级加 anysearch 兜底；失败模式表加「查不到不放弃」行 |
 | 2026-12-25 | 入库时机 | 原 skill 暗示先分类后下载；IZA DP 案例证明 working paper 入目录前元数据常未知 | ✅ SKILL.md/maintenance.md 明确「先下载 PDF → 填 CSV → 最后定子目录」 |
 | 2026-12-25 | readnote 命令设计 | litdb.py 是纯标准库 CLI，不能自己做批判性阅读；readnote 子命令只产出模板（元数据自动填 + 页边密码/ROF/SPL/CPL/GAP/POC/RFW/RAT 占位），由 Agent 读 PDF 后补全 | ✅ litdb.py cmd_readnote + _split_ident_data 复用 |
