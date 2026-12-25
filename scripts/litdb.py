@@ -258,7 +258,7 @@ def create_readme(root: Path, topic: str, taxonomy: dict, date: str) -> None:
             "本库为 WorkBuddy/Codex 等 AI 工具提供可溯源、可检索、可核验的全文知识源。\n\n"
             "## 2. 目录结构\n\n```\n" + create_tree(taxonomy) + "\n```\n\n"
             "## 8. 已下载计数与最近更新\n\n"
-            "- 当前已下载 **0** 篇；其余 0 篇仍为 `待下载`。\n"
+            "- 当前已下载 **0** 篇（0 个 PDF 文件，其中 0 份是重复/双处投放副本）；其余 0 篇仍为 `待下载`。\n"
         )
     replacements = {
         "{{TOPIC}}": topic,
@@ -267,6 +267,7 @@ def create_readme(root: Path, topic: str, taxonomy: dict, date: str) -> None:
         "{{DATE}}": date,
         "{{TOTAL_ENTRIES}}": "0",
         "{{DOWNLOADED}}": "0",
+        "{{PDF_FILES}}": "0",
         "{{PENDING}}": "0",
         "{{DUPLICATES}}": "0",
     }
@@ -711,7 +712,7 @@ def cmd_sync(args) -> int:
         new_text = text
         pat = re.compile(r"^[ \t]*- 当前已下载.*$", re.MULTILINE)
         repl = (
-            f"- 当前已下载 **{counts['downloaded']}** 篇（{counts['downloaded']} 个 PDF 文件，"
+            f"- 当前已下载 **{counts['downloaded']}** 篇（{counts['downloaded'] - counts['duplicates']} 个 PDF 文件，"
             f"其中 {counts['duplicates']} 份是重复/双处投放副本）；"
             f"其余 {counts['pending']} 篇仍为 `待下载`"
         )

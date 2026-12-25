@@ -129,5 +129,5 @@
 
 ## 8. 已下载计数与最近更新
 
-- 当前已下载 **{{DOWNLOADED}}** 篇（{{DOWNLOADED}} 个 PDF 文件，其中 {{DUPLICATES}} 份是重复/双处投放副本）；其余 {{PENDING}} 篇仍为 `待下载`。
+- 当前已下载 **{{DOWNLOADED}}** 篇（{{PDF_FILES}} 个 PDF 文件，其中 {{DUPLICATES}} 份是重复/双处投放副本）；其余 {{PENDING}} 篇仍为 `待下载`。
 - 最近更新：{{DATE}}，同步索引与目录结构。

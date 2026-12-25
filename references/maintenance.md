@@ -266,15 +266,17 @@ python3 <skill_dir>/scripts/litdb.py sync --root "<库根目录>"
 
 ## 10. `GROWTH.md`
 
-人类可读的增长日志：
+人类可读的增长日志。模板见 `assets/growth.template.md`，首次初始化后可直接复制。
 
 ```markdown
 # 增长日志
 
 ## 2026-12-18
-- 新增 `06-01` 万广华（2022）《城乡分割视角下中国收入不均等与消费关系研究》，经济研究，PDF 校验通过。
-- 回填 DOI：待核实（详情页无 DOI）。
-- 备注：CNKI 下载。
+- sync：entries=<N>，downloaded=<D>，pending=<P>，unique_papers=<U>，duplicates=<X>
+- add：06-01 万广华（2022）《城乡分割视角下中国收入不均等与消费关系研究》，经济研究，PDF 校验通过。
+- verify：02-01 DOI 回填 10.xxxx/xxxx
+- fix：03-01 文件名规范化（去空格）
+- audit：blocking=0，warning=0，info=1（FLAT_LAYOUT 建议嵌套）
 ```
 
 字段：日期、动作（add/verify/fix/sync）、编号、文件、备注。只追加，不删除。
