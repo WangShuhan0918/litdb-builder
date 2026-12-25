@@ -101,6 +101,20 @@ def safe_component(name: str) -> bool:
     return bool(name) and name not in (".", "..") and "/" not in name and "\\" not in name and not name.startswith("~")
 
 
+def root_within_allowed(root: Path) -> tuple[bool, str]:
+    """Guard: root must be inside user home or /tmp, else refuse.
+
+    Prevents accidental writes outside the literature-library area when a
+    typo'd or malicious --root is passed.
+    """
+    resolved = root.expanduser().resolve()
+    home = Path.home().resolve()
+    allowed = [home, Path("/tmp")]
+    if any(resolved == a or resolved.is_relative_to(a) for a in allowed):
+        return True, str(resolved)
+    return False, f"根目录 {resolved} 不在用户主目录或 /tmp 下，拒绝操作"
+
+
 def normalize_taxonomy(data) -> dict:
     if isinstance(data, dict):
         top = data.get("top_level") or data.get("top") or data.get("dirs")
@@ -412,6 +426,9 @@ def compute_counts(rows: list) -> dict:
 def validate_library(root: Path, strict_dirs: bool = True) -> list[Issue]:
     issues: list[Issue] = []
     root = Path(root).resolve()
+    ok, _msg = root_within_allowed(root)
+    if not ok:
+        return [Issue("blocking", "ROOT_FORBIDDEN", f"库根目录拒绝访问：{root}")]
     if not root.exists():
         return [Issue("blocking", "ROOT_MISSING", f"库根目录不存在：{root}")]
 
@@ -543,6 +560,37 @@ def validate_library(root: Path, strict_dirs: bool = True) -> list[Issue]:
                 if any(ch in child.name for ch in FORBIDDEN_NAME_CHARS) or any(ch.isspace() for ch in child.name):
                     issues.append(Issue("warning", "DIR_NAME", f"目录名含非法字符或空格：{child.name}"))
 
+    # Reverse check: PDF files present on disk but not referenced in CSV.
+    # These are "orphan" files the user may have dropped in manually.
+    # Do NOT auto-add them to CSV (respects the "no overwrite / no delete"
+    # hard constraint); just surface them as warnings.
+    csv_filenames = {row_map(r).get("文件名", "").strip() for r in rows}
+    seen_orphans = set()
+    for top in sorted((c for c in root.iterdir() if c.is_dir() and c.name[:1].isdigit()), key=lambda p: p.name):
+        for sub in sorted(top.iterdir()):
+            if not sub.is_dir():
+                continue
+            for p in sorted(sub.glob("*.pdf")):
+                if p.name in csv_filenames:
+                    continue
+                key = str(p.relative_to(root))
+                if key in seen_orphans:
+                    continue
+                seen_orphans.add(key)
+                issues.append(Issue("warning", "ORPHAN_FILE", f"子目录 {sub.name} 里有 PDF 但 CSV 未引用：{p.name}"))
+    # Also check top-level subdirs in legacy flat layout
+    for sub in sorted((c for c in root.iterdir() if c.is_dir() and not c.name.startswith(".") and not c.name[:1].isdigit()), key=lambda p: p.name):
+        if any(ch.isspace() or ch in FORBIDDEN_NAME_CHARS for ch in sub.name):
+            continue  # already flagged by DIR_NAME
+        for p in sorted(sub.glob("*.pdf")):
+            if p.name in csv_filenames:
+                continue
+            key = str(p.relative_to(root))
+            if key in seen_orphans:
+                continue
+            seen_orphans.add(key)
+            issues.append(Issue("warning", "ORPHAN_FILE", f"子目录 {sub.name} 里有 PDF 但 CSV 未引用：{p.name}"))
+
     return issues
 
 
@@ -564,6 +612,10 @@ def print_issues(issues: list[Issue]) -> None:
 
 def cmd_init(args) -> int:
     root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
     if root.exists():
         existing = any((root / name).exists() for name in (CSV_NAME, README_NAME, STARTER_NAME, STATE_NAME))
         if existing and not args.force:
@@ -696,10 +748,18 @@ def cmd_sync(args) -> int:
             if id_col is not None and file_col is not None:
                 by_id = {r["编号"]: r for r in rows}
                 changed = False
+                blank_run = 0
                 for i in range(header_idx + 2, len(lines)):
                     line = lines[i]
                     if not line.strip().startswith("|"):
-                        break
+                        blank_run += 1
+                        # Markdown table is terminated by 2+ consecutive non-table
+                        # lines; a single blank line is legal inside a table, so
+                        # only break on a sustained gap.
+                        if blank_run >= 2:
+                            break
+                        continue
+                    blank_run = 0
                     cells = [c.strip() for c in line.strip("|").split("|")]
                     if len(cells) <= max(id_col, file_col):
                         continue
@@ -739,6 +799,10 @@ def cmd_sync(args) -> int:
 
 def cmd_add(args) -> int:
     root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
     try:
         csv_info = read_csv(root)
     except Exception as exc:
@@ -887,6 +951,10 @@ def cmd_discover(args) -> int:
     agent (which talks to Consensus/Undermind/OpenAlex) can fill the pool.
     """
     root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
     if not root.is_dir():
         print(f"[error] 根目录不存在：{root}")
         return 2
@@ -971,10 +1039,184 @@ def cmd_discover(args) -> int:
         "count": len(pool),
         "candidates": pool,
     }
-    out_path.write_text(json.dumps(pool if False else payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"候选池：{out_path}")
     print(f"  子目录：{subdir or '（未指定）'}；来源：{source}；候选 {len(pool)} 条（去重后）")
     print(f"  状态：全部 verify_status=待核验；入库须走层 1 核验（≥2 来源），不直接进 CSV")
+    return 0
+
+
+def _row_get(r: dict, key: str) -> str:
+    """Safe field accessor for row_map results (missing keys → '')."""
+    return (r.get(key) or "").strip()
+
+
+def cmd_list(args) -> int:
+    """Print a compact table of CSV rows, with optional filters."""
+    root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
+    try:
+        csv_info = read_csv(root)
+    except Exception as exc:
+        print(f"[error] {exc}")
+        return 2
+    rows = [row_map(r) for r in csv_info["rows"]]
+    subdir = (args.subdir or "").strip()
+    status = (args.status or "").strip().lower()
+    level = (args.level or "").strip().upper()
+    if subdir:
+        rows = [r for r in rows if r.get("所属子目录", "").strip() == subdir]
+    if status == "pending":
+        rows = [r for r in rows if r.get("文件名", "").strip() == "待下载"]
+    elif status == "downloaded":
+        rows = [r for r in rows if r.get("文件名", "").strip() != "待下载"]
+    if level:
+        rows = [r for r in rows if r.get("期刊级别(CSSCI/SSCI/SCI)", "").strip().upper() == level]
+    if not rows:
+        print("无匹配条目。")
+        return 0
+    header = ["编号", "子目录", "年份", "第一作者", "期刊", "级别", "状态", "DOI/备注"]
+    print("| " + " | ".join(header) + " |")
+    print("|" + "---|" * len(header))
+    for r in rows:
+        fn = _row_get(r, "文件名")
+        status_cell = "待下载" if fn == "待下载" else "已入库"
+        remark = _row_get(r, "备注")
+        doi_m = re.search(r"10\.\d{4,9}/[^\s；;，,、。]+", remark)
+        doi_cell = doi_m.group(0) if doi_m else "—"
+        print(f"| {_row_get(r, '编号')} | {_row_get(r, '所属子目录')} | {_row_get(r, '年份')} | {_row_get(r, '第一作者')} | {_row_get(r, '期刊')} | {_row_get(r, '期刊级别(CSSCI/SSCI/SCI)')} | {status_cell} | {doi_cell} |")
+    print(f"\n共 {len(rows)} 条（pending={sum(1 for r in rows if r.get('文件名','').strip()=='待下载')}，downloaded={sum(1 for r in rows if r.get('文件名','').strip()!='待下载')}）")
+    return 0
+
+
+def cmd_export(args) -> int:
+    """Export library contents as markdown citations or a CSV copy.
+
+    markdown: grouped by top-level dir, ready to paste into a lit review.
+    csv: byte-for-byte copy of README_文献索引.csv to 导出_文献索引_YYYY-MM-DD.csv.
+    """
+    root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
+    fmt = (args.format or "markdown").strip().lower()
+    if fmt not in ("markdown", "csv"):
+        print(f"[error] 未知格式：{fmt}（可选 markdown/csv）")
+        return 2
+    try:
+        csv_info = read_csv(root)
+    except Exception as exc:
+        print(f"[error] {exc}")
+        return 2
+    rows = [row_map(r) for r in csv_info["rows"]]
+    if fmt == "csv":
+        dst = root / f"导出_文献索引_{today_str()}.csv"
+        write_bytes(dst, csv_info["raw"], backup=False)
+        print(f"已导出 CSV：{dst}（{len(rows)} 行，UTF-8 BOM）")
+        return 0
+    # markdown
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        top = r.get("所属总目录", "").strip() or "（未分组）"
+        groups.setdefault(top, []).append(r)
+    lines = [f"# {args.topic or '文献库'} 引用清单（导出于 {today_str()}）", ""]
+    for top in sorted(groups):
+        lines.append(f"## {top}")
+        lines.append("")
+        lines.append("| 编号 | 作者 | 年份 | 标题 | 期刊 | 级别 | DOI |")
+        lines.append("|---|---|---|---|---|---|---|")
+        for r in sorted(groups[top], key=lambda x: _row_get(x, "编号")):
+            remark = _row_get(r, "备注")
+            doi_m = re.search(r"10\.\d{4,9}/[^\s；;，,、。]+", remark)
+            doi = doi_m.group(0) if doi_m else "待核实"
+            title = _row_get(r, "标题")
+            if title:
+                title = f"《{title}》"
+            lines.append(
+                f"| {_row_get(r, '编号')} | {_row_get(r, '第一作者')} | {_row_get(r, '年份')} | "
+                f"{title} | {_row_get(r, '期刊')} | {_row_get(r, '期刊级别(CSSCI/SSCI/SCI)')} | {doi} |"
+            )
+        lines.append("")
+    out_path = root / f"引用清单_{today_str()}.md"
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"已导出 markdown 引用清单：{out_path}（{len(rows)} 条）")
+    return 0
+
+
+def cmd_grow(args) -> int:
+    """Incremental growth helper: validate → gap analysis → prompt.
+
+    This command does NOT download or verify papers itself. It surfaces the
+    gap table so the agent (or user) can decide what to fill next via
+    `discover` + `add` + `sync`. Default batch size follows SKILL.md's
+    5–10 papers per round discipline.
+    """
+    root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
+    batch = args.batch or 5
+    issues = validate_library(root)
+    blocking = [i for i in issues if i.severity == "blocking"]
+    warnings = [i for i in issues if i.severity == "warning"]
+    infos = [i for i in issues if i.severity == "info"]
+    print(f"validate：blocking={len(blocking)} warning={len(warnings)} info={len(infos)}")
+    for i in blocking:
+        print(f"  [blocking] {i.render()}")
+    if blocking:
+        print("\n[error] 存在 blocking 项，请先修复再继续 grow。")
+        return 1
+    # Gap analysis: cross-reference CSV rows with disk state.
+    try:
+        csv_info = read_csv(root)
+    except Exception as exc:
+        print(f"[error] {exc}")
+        return 2
+    rows = [row_map(r) for r in csv_info["rows"]]
+    counts = compute_counts(rows)
+    gaps: list[tuple[str, str, str]] = []
+    thin = sorted(s for s, n in counts["coverage"].items() if n < 2)
+    for s in thin:
+        gaps.append(("P0", s, f"只有 {counts['coverage'][s]} 篇，建议补到 ≥2 篇"))
+    pending = [r for r in rows if _row_get(r, "文件名") == "待下载"]
+    if pending:
+        gaps.append(("P0", "全局", f"{len(pending)} 条待下载条目尚未补 PDF：{', '.join(_row_get(r, '编号') for r in pending[:10])}{'…' if len(pending)>10 else ''}"))
+    doi_missing = [r for r in rows if "DOI 待核实" in _row_get(r, "备注")]
+    if doi_missing:
+        gaps.append(("P1", "全局", f"{len(doi_missing)} 条 DOI 待核实"))
+    # file present but CSV not filled
+    file_missing: list[str] = []
+    for r in rows:
+        fn = _row_get(r, "文件名")
+        if not fn or fn == "待下载":
+            continue
+        sub = _row_get(r, "所属子目录")
+        top = _row_get(r, "所属总目录")
+        p = root / top / sub / fn
+        if not p.exists():
+            file_missing.append(f"{_row_get(r, '编号')}: {fn}")
+    if file_missing:
+        gaps.append(("P0", "全局", f"{len(file_missing)} 个 CSV 引用文件在磁盘上不存在：{'；'.join(file_missing[:5])}"))
+    if gaps:
+        print(f"\n缺口表（按优先级，按 batch={batch} 批量处理）：")
+        print("| 优先级 | 位置 | 问题 | 建议动作 |")
+        print("|---|---|---|---|")
+        for pri, loc, issue in gaps:
+            action = "回缺口分析换候选（层 0 重搜）" if pri == "P0" else "回原刊/OpenAlex 补 DOI"
+            print(f"| {pri} | `{loc}` | {issue} | {action} |")
+    else:
+        print("\n无缺口：所有子目录 ≥2 篇、无待下载、无 DOI 待核实、文件齐备。")
+    print(f"\n下一步建议：")
+    print(f"  1. 用 litdb.py discover --root <root> --subdir <最弱子目录> --question '<研究问题>' 铺候选池")
+    print(f"  2. 层 1 核验（≥2 来源交叉确认）")
+    print(f"  3. 用 litdb.py add --root <root> --row '{{...JSON...}}' 入库")
+    print(f"  4. litdb.py sync --root <root> --log")
+    print(f"  5. litdb.py audit --root <root>")
     return 0
 
 
@@ -1031,6 +1273,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--output", default=None, help="候选池输出路径；默认 <root>/候选池.json")
     p_disc.add_argument("--append", action="store_true", help="追加到已有候选池（按 title+year 去重）")
     p_disc.set_defaults(func=cmd_discover)
+
+    p_list = sub.add_parser("list", help="列出 CSV 条目（可过滤）")
+    p_list.add_argument("--root", required=True)
+    p_list.add_argument("--subdir", default=None, help="按子目录精确过滤")
+    p_list.add_argument("--status", choices=["pending", "downloaded"], default=None, help="按入库状态过滤")
+    p_list.add_argument("--level", default=None, help="按期刊级别过滤：CSSCI/SSCI/SCI/工作论文/预印本")
+    p_list.set_defaults(func=cmd_list)
+
+    p_export = sub.add_parser("export", help="导出引用清单（markdown）或 CSV 副本")
+    p_export.add_argument("--root", required=True)
+    p_export.add_argument("--format", choices=["markdown", "csv"], default="markdown")
+    p_export.add_argument("--topic", default=None, help="markdown 模式下输出标题用")
+    p_export.set_defaults(func=cmd_export)
+
+    p_grow = sub.add_parser("grow", help="增量生长：validate + 缺口分析 + 下一步引导")
+    p_grow.add_argument("--root", required=True)
+    p_grow.add_argument("--batch", type=int, default=5, help="每批入库篇数（默认 5，符合 5–10 纪律）")
+    p_grow.set_defaults(func=cmd_grow)
 
     return parser
 

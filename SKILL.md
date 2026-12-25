@@ -236,6 +236,18 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 
 `sync` 重算计数、更新 README 第 8 节、写状态文件；`audit` 只读，输出 blocking / warning / info。
 
+### 高频子命令速查
+
+| 命令 | 用途 | 常用参数 |
+|---|---|---|
+| `litdb.py list` | 列出 CSV 条目 | `--subdir <名>` `--status pending\|downloaded` `--level CSSCI\|SSCI\|SCI` |
+| `litdb.py grow` | 增量生长：validate + 缺口表 + 下一步引导 | `--batch 5`（默认 5，符合「每次 5–10 篇」纪律） |
+| `litdb.py export` | 导出引用清单 | `--format markdown`（默认，按总目录分组）或 `--format csv` |
+| `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source consensus\|undermind\|openalex\|cnki\|manual` |
+| `litdb.py add` | 单条入库 | `--row '<JSON 12 列>'` |
+
+`grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。
+
 ## 审计（Phase 5）
 
 `audit` 是只读的，不修改任何文件。检查：
@@ -279,6 +291,8 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 - 导师汇报模板：`references/advisor-report.md`
 - **文献综述工作流**：`references/review-workflow.md`（写综述时按 Phase 1–7 走；
   配套脚本 `scripts/review_pipeline.py` 证据卡生成、`scripts/review_check.py` 质检）
+- **引用核验 / 证据指针工作流**：`references/citation-audit-pointers.md`（审计已有综述/开题报告：
+  claims → RAG 核验修订 → 句子级证据指针 → PDF 可点击引用高亮）
 - CNKI 下载细节：`~/.agents/skills/cnki-download/SKILL.md`
 - CNKI 详情页元数据：`~/.agents/skills/cnki-paper-detail/SKILL.md`
 - CNKI 检索：`~/.agents/skills/cnki-search/SKILL.md`
@@ -290,6 +304,15 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 Phase 1 定题与框架（理论框架在前，文献综述在后）→ Phase 2 覆盖审计 → Phase 3 补文献
 → Phase 4 证据卡（`review_pipeline.py`）→ Phase 5 理论追溯 → Phase 6 写作
 （引用直接写（作者，年份）链接）→ Phase 7 质检（`review_check.py` 0 broken 才交付）。
+
+## 引用核验与证据指针模式
+
+用户说“核验/优化已有综述（或开题 RP）的文献综述”“把引用定位到原文句子”“引用可点击跳转原文”时，
+转入 `references/citation-audit-pointers.md`：
+阶段 0 抽取 claims（原稿不动，改稿另存 v2）→ 阶段 1 限定 doc 的 RAG 核验 + 修订/补库
+→ 阶段 2 句子级证据指针（quote 逐字校验 0 失配才交付）→ 阶段 3 PDF 引用加 GoToR 链接 →
+单页摘录（带黄色高亮）。要点：高亮用字符流规范化匹配找句子矩形；WPS 不认 URI/跳页，
+链接一律 GoToR 指**单页摘录**；重编译 PDF 后重跑 `pdf-links`（幂等）。
 
 ## 持续迭代（本 skill 的维护节奏）
 
