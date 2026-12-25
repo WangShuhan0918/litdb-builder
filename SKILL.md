@@ -140,10 +140,17 @@ CSV 固定 12 列（UTF-8 BOM + CRLF），完整字段语义见 `references/sche
 → 层0 广泛检索（Consensus/Undermind/OpenAlex/CNKI，撒 10–20 个候选）
 → 候选池预筛（贴合度/期刊级别/研究细节/共识信号，留 5–10 篇）
 → 层1 核验（≥2 来源交叉确认，anysearch 兜底）→ 下载 PDF
-→ 校验 → 移动/重命名 → CSV 回填 → sync → brief 四段简介 → 写 growth log → audit
+→ 校验 → 移动/重命名 → CSV 回填 → sync → brief 四段简介 → readnote 单篇阅读笔记 → 写 growth log → audit
 ```
 
 **brief 四段简介**：每篇入库后跑 `litdb.py brief --id XX-YY [--pdf <路径>] --append`，输出「主题 / 数据 / 识别 / 结论」四段，追加到 `<root>/文献简介.md`。这是给导师和综述写作用的速查卡，不入 CSV 12 列Schema。
+
+**readnote 单篇阅读笔记**：`litdb.py readnote --id XX-YY [--pdf <路径>] [--write] [--rcos]`。产出三件事：
+1. **单篇读取表**（章节｜落位密码｜关键句/页码｜我的批注）——read2review-reading 的逐节标注模板；
+2. **RCOS 行草稿**（ROF/SPL/CPL/GAP/POC/RFW/RAT/主题词/定位/二手标记）——交接 read2review-notes 的跨篇并排表；
+3. **POC 清单 + RAT 一句话草稿 + 三问**——交接 read2review-review 的综述提纲素材。
+
+CSV 元数据自动填；临界阅读字段（ROF/SPL/CPL/GAP/POC/RFW/RAT/主题词/定位）留「待填」占位，由 Agent 阅读 PDF 后补全。`--rcos` 把 RCOS 行追加到 `<root>/RCOS_表.md`（幂等，已含则 skip）。
 
 层 0 的候选池用 `litdb.py discover` 落盘为 `候选池.json`（全部 `verify_status=待核验`），预筛后才进层 1；候选池内容永远不直接进 CSV。工具分工：Consensus 查英文 SSCI/SCI（研究问题式检索，带研究细节与共识判定）；Undermind 处理交叉领域/深机制选题（慢，一次一个）；中文文献一律走 CNKI。详见 `references/maintenance.md` 第 4 节。
 
@@ -232,6 +239,7 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 | `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source consensus\|undermind\|openalex\|cnki\|manual` |
 | `litdb.py add` | 单条入库 | `--row '<JSON 12 列>'` |
 | `litdb.py brief` | 生成文献简介（主题/数据/识别/结论 四段式） | `--id XX-YY`（可多次） `--pdf <路径>`（提取首页摘要补充） `--append`（追加到 `文献简介.md`，幂等） |
+| `litdb.py readnote` | 生成单篇阅读笔记模板（read2review 衔接） | `--id XX-YY`（可多次） `--pdf <路径>`（提取前 3 页附后） `--write`（写 `<root>/阅读笔记/<ID>_笔记.md`） `--rcos`（追加一行到 `<root>/RCOS_表.md`，幂等） |
 
 `grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。
 
@@ -284,6 +292,9 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 - CNKI 详情页元数据：`~/.claude/skills/cnki-paper-detail/SKILL.md`
 - CNKI 检索：`~/.claude/skills/cnki-search/SKILL.md`
 - CNKI 结果解析：`~/.claude/skills/cnki-parse-results/SKILL.md`
+- **单篇阅读 + 页边密码**：`~/.claude/skills/read2review/references/capabilities/read2review-reading.md`（litdb.py readnote 生成模板，Agent 读 PDF 后填页边密码）
+- **跨篇 RCOS 并排**：`~/.claude/skills/read2review/references/capabilities/read2review-notes.md`（litdb.py readnote --rcos 追加行到 RCOS_表.md）
+- **综述提纲**：`~/.claude/skills/read2review/references/capabilities/read2review-review.md`（readnote POC + RAT 交接给 review）
 
 ## 文献综述模式
 

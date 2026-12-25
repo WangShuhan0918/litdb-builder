@@ -1345,6 +1345,200 @@ def cmd_brief(args) -> int:
     return 0
 
 
+def cmd_readnote(args) -> int:
+    """Generate a per-paper reading note template (read2review 衔接 litdb).
+
+    The CLI itself does NOT do critical reading — it produces a structured
+    template with CSV metadata filled and critical-reading fields left as
+    「待填」 placeholders. The agent (or user) reads the PDF and fills them.
+
+    Output targets:
+      - stdout (default)
+      - <root>/阅读笔记/<ID>_笔记.md  (--out or default with --write)
+      - <root>/RCOS_表.md  one row appended per paper (--rcos)
+    """
+    root = Path(args.root).expanduser().resolve()
+    ok, msg = root_within_allowed(root)
+    if not ok:
+        print(f"[error] {msg}")
+        return 2
+    try:
+        csv_info = read_csv(root)
+    except Exception as exc:
+        print(f"[error] {exc}")
+        return 2
+    by_id = {r[0].strip(): row_map(r) for r in csv_info["rows"] if r}
+
+    ids = args.id or []
+    if not ids:
+        ids = sorted(by_id.keys())
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        print(f"[error] 未找到编号：{', '.join(missing)}")
+        return 2
+
+    notes_dir = root / "阅读笔记"
+    notes_dir.mkdir(parents=True, exist_ok=True)
+
+    rcos_rows = []
+    for cid in ids:
+        r = by_id[cid]
+        title = _row_get(r, "标题")
+        top = _row_get(r, "所属总目录")
+        sub = _row_get(r, "所属子目录")
+        year = _row_get(r, "年份")
+        first_author = _row_get(r, "第一作者")
+        venue = _row_get(r, "期刊")
+        level = _row_get(r, "期刊级别(CSSCI/SSCI/SCI)")
+        remark = _row_get(r, "备注")
+        core = _row_get(r, "核心机制或结论")
+        ident_data = _row_get(r, "识别策略与数据")
+        ident, data = _split_ident_data(ident_data)
+        fn = _row_get(r, "文件名")
+        doi_m = re.search(r"10\.\d{4,9}/[^\s；;，,、。]+", remark)
+        doi = doi_m.group(0) if doi_m else "待核实"
+
+        # Optional PDF text extraction (first 3 pages)
+        pdf_text = ""
+        if args.pdf:
+            pdf_path = Path(args.pdf)
+            if pdf_path.exists():
+                try:
+                    import pypdf
+                    reader = pypdf.PdfReader(str(pdf_path))
+                    pdf_text = "\n".join(
+                        (reader.pages[i].extract_text() or "")
+                        for i in range(min(3, len(reader.pages)))
+                    )
+                except Exception as exc:
+                    print(f"[warning] PDF 提取失败：{exc}")
+
+        note_lines = [
+            f"# {cid} 阅读笔记 | {title}",
+            "",
+            "> 来源：read2review-reading × litdb-builder 衔接。CSV 元数据已填；页边密码与批评字段待人工/Agent 阅读 PDF 后补全。",
+            "",
+            "## 元数据",
+            "",
+            f"- 编号：{cid}",
+            f"- 第一作者：{first_author}",
+            f"- 年份：{year}",
+            f"- 期刊：{venue}",
+            f"- 期刊级别：{level}",
+            f"- DOI：{doi}",
+            f"- 总目录：{top}",
+            f"- 子目录：{sub}",
+            f"- 文件：{fn or '待下载'}",
+            f"- 备注：{remark or '—'}",
+            "",
+            "## 单篇读取表（章节｜落位密码｜关键句/页码｜我的批注）",
+            "",
+            "| 章节 | 落位密码 | 关键句/页码 | 我的批注 |",
+            "|---|---|---|---|",
+            "| 摘要 | WTD / SPL / CPL / GAP / ROF | （待填） | （待填） |",
+            "| 前言 | SPL → CPL → GAP → RAT → WTD | （待填） | （待填） |",
+            "| 方法 | POC（定量：IV/DV 怎么量？定性：概念外延？抽样透明？） | （待填） | （待填） |",
+            "| 文献综述 | SPL → CPL → GAP → RAT 链 | （待填） | （待填） |",
+            "| 结果 | ROF（1–3 句主要断言） | （待填） | （待填） |",
+            "| 讨论/结论 | WTDD → ROF → RCL/RTC → RFW/RPP/MOP | （待填） | （待填） |",
+            "",
+            "## RCOS 行草稿（交接 read2review-notes）",
+            "",
+            f"- 作者-年份：{first_author} {year}",
+            f"- ROF：{{{{ROF}}}}",
+            f"- SPL：{{{{SPL}}}}",
+            f"- CPL：{{{{CPL}}}}",
+            f"- GAP：{{{{GAP}}}}",
+            f"- POC：{{{{POC}}}}",
+            f"- RFW：{{{{RFW}}}}",
+            "- RAT：（待填）",
+            "- 主题词：（待填，左页边）",
+            "- 定位：（待填，页码/段落）",
+            "- 二手标记：（待填）",
+            "",
+            "## POC 清单（读者批评，每条带定位 + 可批维度）",
+            "",
+            "- （待填，至少 1 条；无则写「无 POC」）",
+            "",
+            "## RAT 一句话草稿（交接 read2review-review）",
+            "",
+            "- （待填）",
+            "",
+            "## 三问（交接 review）",
+            "",
+            "- 发现了什么：（待填）",
+            "- 批评了什么 / 填补何种缺口：（待填）",
+            "- 能为我的研究提供什么材料 / 迁移边界：（待填）",
+            "",
+        ]
+
+        if pdf_text:
+            note_lines.append("--- PDF 首页摘录（前 3 页，供标注参考）---")
+            note_lines.append("")
+            note_lines.append(pdf_text[:3000])
+            note_lines.append("")
+
+        note_text = "\n".join(note_lines)
+
+        if args.write:
+            note_path = notes_dir / f"{cid}_笔记.md"
+            write_bytes(note_path, note_text.encode("utf-8"), backup=True)
+            print(f"已写阅读笔记模板：{note_path}")
+        else:
+            print(note_text)
+
+        # RCOS row for cross-paper table
+        rcos_rows.append({
+            "作者-年份": f"{first_author} {year}",
+            "ROF": "（待填）",
+            "SPL": "（待填）",
+            "CPL": "（待填）",
+            "GAP": "（待填）",
+            "POC": "（待填）",
+            "RFW": "（待填）",
+            "RAT": "（待填）",
+            "主题词": "（待填）",
+            "定位": "（待填）",
+            "二手标记": "（待填）",
+            "ID": cid,
+        })
+
+    if args.rcos:
+        rcos_path = root / "RCOS_表.md"
+        header = "| 作者-年份 | ROF | SPL | CPL | GAP | POC | RFW | RAT | 主题词 | 定位 | 二手标记 | ID |"
+        sep = "|" + "---|" * 12
+        # Read existing; if file absent, start fresh with header + sep
+        if rcos_path.exists():
+            existing = rcos_path.read_text(encoding="utf-8")
+            # If the existing file already has the header, don't prepend again
+            if header in existing:
+                body = existing.rstrip("\n")
+            else:
+                # Legacy file without header — add one
+                body = f"# RCOS 文献笔记表\n\n> 来源：litdb.py readnote --rcos。每行一篇，字段可回指原文页边。\n\n{header}\n{sep}\n" + existing.rstrip("\n")
+        else:
+            body = f"# RCOS 文献笔记表\n\n> 来源：litdb.py readnote --rcos。每行一篇，字段可回指原文页边。\n\n{header}\n{sep}"
+        # Skip rows already present
+        present_ids = set()
+        existing_text = rcos_path.read_text(encoding="utf-8") if rcos_path.exists() else ""
+        for line in existing_text.splitlines():
+            m = re.search(r"\|\s*(\d{2}-\d{2})\s*\|?\s*$", line)
+            if m:
+                present_ids.add(m.group(1))
+        new_rows = [rcos_rows[i] for i, cid in enumerate(ids) if cid not in present_ids]
+        if not new_rows:
+            print(f"[skip] RCOS 表已含全部 {len(ids)} 条")
+        else:
+            new_lines = []
+            for row in new_rows:
+                cells = [row[k] for k in ("作者-年份", "ROF", "SPL", "CPL", "GAP", "POC", "RFW", "RAT", "主题词", "定位", "二手标记", "ID")]
+                new_lines.append("| " + " | ".join(cells) + " |")
+            body = body.rstrip("\n") + "\n" + "\n".join(new_lines) + "\n"
+            write_bytes(rcos_path, body.encode("utf-8"), backup=True)
+            print(f"已追加 {len(new_rows)} 行到 {rcos_path}")
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1423,6 +1617,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_brief.add_argument("--pdf", default=None, help="PDF 路径；提供后提取首页摘要补充简介")
     p_brief.add_argument("--append", action="store_true", help="追加到 <root>/文献简介.md（已存在则跳过）")
     p_brief.set_defaults(func=cmd_brief)
+
+    p_rn = sub.add_parser("readnote", help="生成单篇阅读笔记模板（read2review 衔接；临界阅读字段留「待填」占位）")
+    p_rn.add_argument("--root", required=True)
+    p_rn.add_argument("--id", action="append", default=[], help="文献编号，可多次出现；如不填则输出全部")
+    p_rn.add_argument("--pdf", default=None, help="PDF 路径；提供后提取前 3 页文本附在笔记末尾")
+    p_rn.add_argument("--write", action="store_true", help="写到 <root>/阅读笔记/<ID>_笔记.md（默认仅 stdout）")
+    p_rn.add_argument("--rcos", action="store_true", help="同时追加一行到 <root>/RCOS_表.md（跨篇并排表）")
+    p_rn.set_defaults(func=cmd_readnote)
 
     return parser
 

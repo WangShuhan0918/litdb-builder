@@ -28,6 +28,8 @@ Darwin 优化前先读本文件——它比 rubric 更精准。
 | 2026-12-25 | brief --append 幂等 | 同一文献多次跑 brief 会重复追加；加 `## <ID> |` 字符串检测，已存在则 skip | ✅ litdb.py cmd_brief append 分支 |
 | 2026-12-25 | Dorn et al. 2026 入库 | 只查 NBER 官网 → 404；IZA DP 19192 在 OpenAlex/Crossref/Consensus 都不索引；任何 working paper（NBER/IZA/CEPR/arXiv/SSRN）都可能不在主流库 | ✅ SKILL.md/maintenance.md 层 1 核验优先级加 anysearch 兜底；失败模式表加「查不到不放弃」行 |
 | 2026-12-25 | 入库时机 | 原 skill 暗示先分类后下载；IZA DP 案例证明 working paper 入目录前元数据常未知 | ✅ SKILL.md/maintenance.md 明确「先下载 PDF → 填 CSV → 最后定子目录」 |
+| 2026-12-25 | readnote 命令设计 | litdb.py 是纯标准库 CLI，不能自己做批判性阅读；readnote 子命令只产出模板（元数据自动填 + 页边密码/ROF/SPL/CPL/GAP/POC/RFW/RAT 占位），由 Agent 读 PDF 后补全 | ✅ litdb.py cmd_readnote + _split_ident_data 复用 |
+| 2026-12-25 | RCOS 表幂等追加 | readnote --rcos 重复跑会重复追加行；加 ID 字符串检测，已含则 skip | ✅ litdb.py cmd_readnote --rcos 分支 |
 
 ## 迭代节奏（固化为长期习惯）
 

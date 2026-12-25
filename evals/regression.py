@@ -210,7 +210,38 @@ def step_9_export(tmp: Path) -> None:
     check("export 生成 csv 文件", any(x.name.startswith("导出_文献索引_") for x in root.iterdir()))
 
 
-def step_10_brief(tmp: Path) -> None:
+def step_10_readnote(tmp: Path) -> None:
+    print("Step 10: readnote template generation")
+    root = tmp / "lib"
+    # Write a fake PDF so --pdf path doesn't fail
+    pdf_dir = root / "1_理论基础" / "1.1_概念与理论"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    fake_pdf = pdf_dir / "2024_ZhangSM_JJYJ_测试论文.pdf"
+    fake_pdf.write_bytes(b"%PDF-1.4\n" + b"0" * 60_000)
+    p = run(root, "readnote", "--id", "01-01", "--pdf", str(fake_pdf), "--write", "--rcos", expect=0)
+    out = p.stdout
+    check("readnote 写阅读笔记", "已写阅读笔记模板" in out)
+    check("readnote 追加 RCOS 行", "已追加 1 行" in out)
+    note_path = root / "阅读笔记" / "01-01_笔记.md"
+    check("阅读笔记文件生成", note_path.exists())
+    if note_path.exists():
+        text = note_path.read_text(encoding="utf-8")
+        check("笔记含单篇读取表", "单篇读取表" in text)
+        check("笔记含 RCOS 行草稿", "RCOS 行草稿" in text)
+        check("笔记含 POC 清单", "POC 清单" in text)
+        check("笔记含三问", "三问" in text)
+        check("笔记占位符（待填）", "（待填）" in text)
+    rcos_path = root / "RCOS_表.md"
+    check("RCOS 表生成", rcos_path.exists())
+    if rcos_path.exists():
+        rcos_text = rcos_path.read_text(encoding="utf-8")
+        check("RCOS 表含 01-01 行", "01-01" in rcos_text)
+    # Idempotent re-run
+    p2 = run(root, "readnote", "--id", "01-01", "--write", "--rcos", expect=0)
+    check("readnote --rcos 幂等 skip", "已含全部" in p2.stdout or "已 skip" in p2.stdout or "[skip]" in p2.stdout)
+
+
+def step_11_brief(tmp: Path) -> None:
     print("Step 10: brief four-section output")
     root = tmp / "lib"
     p = run(root, "brief", "--id", "01-01", expect=0)
@@ -230,7 +261,7 @@ def step_10_brief(tmp: Path) -> None:
     check("文献简介.md 生成", brief_path.exists())
 
 
-def step_11_review_check(tmp: Path) -> None:
+def step_12_review_check(tmp: Path) -> None:
     print("Step 10: review_check.py on sample review")
     # Build a minimal sample review that should PASS
     sample = tmp / "sample_review.md"
@@ -269,8 +300,9 @@ def main() -> int:
         step_7_grow(tmp)
         step_8_list(tmp)
         step_9_export(tmp)
-        step_10_brief(tmp)
-        step_11_review_check(tmp)
+        step_10_readnote(tmp)
+        step_11_brief(tmp)
+        step_12_review_check(tmp)
     finally:
         if not args.keep_tmp:
             shutil.rmtree(tmp, ignore_errors=True)
