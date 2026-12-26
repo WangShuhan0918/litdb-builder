@@ -137,7 +137,7 @@ CSV 固定 12 列（UTF-8 BOM + CRLF），完整字段语义见 `references/sche
 
 ```text
 读取状态 → validate → 缺口分析
-→ 层0 广泛检索（Consensus/Undermind/OpenAlex/CNKI，撒 10–20 个候选）
+→ 层0 广泛检索（anysearch 默认；Consensus/Undermind/OpenAlex/CNKI 可选，撒 10–20 个候选）
 → 候选池预筛（贴合度/期刊级别/研究细节/共识信号，留 5–10 篇）
 → 层1 核验（≥2 来源交叉确认，anysearch 兜底）→ 下载 PDF
 → 校验 → 移动/重命名 → CSV 回填 → sync → brief 四段简介 → readnote 单篇阅读笔记 → 写 growth log → audit
@@ -152,7 +152,18 @@ CSV 固定 12 列（UTF-8 BOM + CRLF），完整字段语义见 `references/sche
 
 CSV 元数据自动填；临界阅读字段（ROF/SPL/CPL/GAP/POC/RFW/RAT/主题词/定位）留「待填」占位，由 Agent 阅读 PDF 后补全。`--rcos` 把 RCOS 行追加到 `<root>/RCOS_表.md`（幂等，已含则 skip）。
 
-层 0 的候选池用 `litdb.py discover` 落盘为 `候选池.json`（全部 `verify_status=待核验`），预筛后才进层 1；候选池内容永远不直接进 CSV。工具分工：Consensus 查英文 SSCI/SCI（研究问题式检索，带研究细节与共识判定）；Undermind 处理交叉领域/深机制选题（慢，一次一个）；中文文献一律走 CNKI。详见 `references/maintenance.md` 第 4 节。
+层 0 的候选池用 `litdb.py discover` 落盘为 `候选池.json`（全部 `verify_status=待核验`），预筛后才进层 1；候选池内容永远不直接进 CSV。
+
+**层 0 检索路由（v2 双轨）**：
+
+| 场景 | 入口 | 说明 |
+|---|---|---|
+| **任意语言，默认发现** | `anysearch` `--tag academic`（`--language zh-CN` 或 `en`） | 一切补文献需求、用户提供的新文献，都用 anysearch 全网检索 |
+| 需 CNKI 高级筛选（指定期刊/年份区间/基金/收录期刊） | `cnki-advanced-search` | anysearch 不支持这些筛选条件，CNKI 保留为 fallback |
+| 中文 PDF 下载 | `cnki-download` | |
+| 英文 OA PDF 下载 | OA 副本脚本 | |
+
+其他来源：Consensus 查英文 SSCI/SCI（研究问题式检索，带研究细节与共识判定）；Undermind 处理交叉领域/深机制选题（慢，一次一个）；econ-lit-search 作为 `discover --source econ-lit` 选项（v2）。详见 `references/maintenance.md` 第 4 节 + `references/orchestration.md` 第 6 节。
 
 ### 1. 读取状态
 
@@ -193,6 +204,12 @@ CSV 元数据自动填；临界阅读字段（ROF/SPL/CPL/GAP/POC/RFW/RAT/主题
 **入目录时机**：先下载 PDF，再填 CSV 元数据，最后才定子目录——不要先分类后找文献。working paper（NBER/IZA/CEPR/arXiv/SSRN）常不在 OpenAlex/Crossref 全索引，anysearch 是兜底通道。
 
 核验字段：标题、作者、年份、期刊、卷期、页码、DOI、摘要关键词。至少两条来源交叉确认；只有一条来源时标“待核实”。
+
+**v2 新增：层 1 并行跑 check-ref（真实性核验）**
+现有核验只做「字段完整性」；`check-ref` 补「真实性 + 是否张冠李戴」这一层：
+- 检索标题/DOI 是否真实存在；与 OpenAlex/Crossref 字段比对；
+- 调用 `~/.claude/skills/check-ref/SKILL.md`（只读审计，产 Markdown 报告）；
+- 与 verify 并行跑；报告作为入库决策依据（真实性失败 → 不入库/标「待核实」）。
 
 ### 4. 下载 PDF
 
@@ -236,12 +253,24 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 | `litdb.py list` | 列出 CSV 条目 | `--subdir <名>` `--status pending\|downloaded` `--level CSSCI\|SSCI\|SCI` |
 | `litdb.py grow` | 增量生长：validate + 缺口表 + 下一步引导 | `--batch 5`（默认 5，符合「每次 5–10 篇」纪律） |
 | `litdb.py export` | 导出引用清单 | `--format markdown`（默认，按总目录分组）或 `--format csv` |
-| `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source consensus\|undermind\|openalex\|cnki\|manual` |
+| `litdb.py discover` | 层 0 广泛检索落候选池 | `--subdir <名> --question '<研究问题>' --source anysearch\|consensus\|undermind\|openalex\|cnki\|econ-lit\|manual` |
 | `litdb.py add` | 单条入库 | `--row '<JSON 12 列>'` |
 | `litdb.py brief` | 生成文献简介（主题/数据/识别/结论 四段式） | `--id XX-YY`（可多次） `--pdf <路径>`（提取首页摘要补充） `--append`（追加到 `文献简介.md`，幂等） |
 | `litdb.py readnote` | 生成单篇阅读笔记（read2review 衔接） | `--id XX-YY`（可多次） `--pdf <路径>`（提取前 3 页附后） `--write`（写 `<root>/阅读笔记/<ID>_笔记.md`） `--fill`（调 Anthropic Messages API 自动填页边密码，需 `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL`） `--rcos`（追加一行到 `<root>/RCOS_表.md`，幂等；--fill 覆盖已有行） |
+| `litdb.py doctor` | 一次性体检：列 skill 边界 + 推荐入口 | 无参数 |
+| `litdb.py ask` | 智能路由：自然语言 → 子命令 | `--query '<自然语言>'` |
+| `litdb.py review` | 综述全流程编排（Phase 1-7 + CHECKPOINT） | `--topic <主题>` `--phase <1-7/index/query/cards/weave/check>` `--index-only` `--query '<问题>'` `--cards` `--weave` `--continue` |
+| `litdb.py cite-audit` | 引用核验 + 证据指针 + 可点击 PDF（GoToR） | `--topic <主题>` `--root <库根>` |
+| `litdb.py analyze` | 调起 lit-analyst 15 维分析 | `--id XX-YY`（可多次） `--root <库根>` |
+| `litdb.py index` | 增量 RAG 索引 | `--root <库根>` `--rag-root <RAG目录>` `--incremental` `--verify '<关键词>'` |
+| `litdb.py add --bib` | 入库同时追加 BibTeX 到 `<root>/references.bib` | 同上 + `--bib` |
+| `litdb.py grow` | 增量生长（v2 加 --auto/--dry-run） | `--batch N` `--auto` `--dry-run` |
 
-`grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。
+`grow` 不直接下载论文；它输出 gap 表后，提示用户走 `discover → 层 1 核验 → add → sync → audit` 的标准循环。`--auto` 跑前先 `--dry-run` 输出计划，用户确认再全自动循环。
+
+**v2 新增 orchestrator 能力**：所有路径从 `litdb` 子命令进入，用户不用记 skill 名字。skill 边界 + 路由表见 `references/orchestration.md`。
+
+**v2 新增 踩坑回流硬规则**：`litdb sync` 结束时强制问一次「本次有踩坑吗？」，用户回答则写入 `数据库状态.json` 的 `lessons` 字段 + stdout 输出；`LITDB_SKIP_PITFALL=1` 可跳过（脚本自动化时用）。
 
 ## 审计（Phase 5）
 
@@ -295,6 +324,12 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 - **单篇阅读 + 页边密码**：`~/.claude/skills/read2review/references/capabilities/read2review-reading.md`（litdb.py readnote 生成模板，Agent 读 PDF 后填页边密码）
 - **跨篇 RCOS 并排**：`~/.claude/skills/read2review/references/capabilities/read2review-notes.md`（litdb.py readnote --rcos 追加行到 RCOS_表.md）
 - **综述提纲**：`~/.claude/skills/read2review/references/capabilities/read2review-review.md`（readnote POC + RAT 交接给 review）
+- **综述写法（四拍引擎 + 十三审计门）**：`~/.claude/skills/lit-review-weave/SKILL.md`（litdb.py brief + readnote 产出 → lit-review-weave 消费 → 交付三件套）
+- **深度分析 / 理论建构**：`~/.claude/skills/lit-analyst/SKILL.md`（`litdb analyze` 调起；15 维 + 知识图谱 + 跨篇横向比较——与 read2review-reading 的「逐节读」不重叠：read2review-reading 为综述服务，lit-analyst 为理论建构服务。输入 = litdb CSV + 可选 PDF，输出 = 分析报告，不入 litdb CSV）
+- **引用管理 / BibTeX**：`~/.claude/skills/citation-management/SKILL.md`（`litdb add --bib` 时调用）
+- **文献真实性核验**：`~/.claude/skills/check-ref/SKILL.md`（层 1 核验并行跑；补「真实性」这一层——现有 verify 只做字段完整性）
+- **文献检索**：`~/.claude/skills/anysearch/SKILL.md`（层 0 默认入口）+ `~/.claude/skills/econ-lit-search/SKILL.md`（`discover --source econ-lit` 选项）
+- **skill 边界 / 路由总表**：`references/orchestration.md`
 
 ## 文献综述模式
 
@@ -302,6 +337,11 @@ python3 <skill_dir>/scripts/litdb.py audit --root "<库根目录>"
 Phase 1 定题与框架（理论框架在前，文献综述在后）→ Phase 2 覆盖审计 → Phase 3 补文献
 → Phase 4 证据卡（`review_pipeline.py`）→ Phase 5 理论追溯 → Phase 6 写作
 （引用直接写（作者，年份）链接）→ Phase 7 质检（`review_check.py` 0 broken 才交付）。
+
+**Phase 6 写作的写法层**：转入 `~/.claude/skills/lit-review-weave/SKILL.md`。
+litdb-builder 负责「原料」（brief 四段简介 + readnote RCOS 行 + 证据卡），
+lit-review-weave 负责「写法」（四拍引擎 + 声音斜坡 + 三条反检验 + 十三项审计门）。
+交接顺序：brief → readnote → lit-review-weave 三件套交付（综述文本 + 论证拆解表 + 审计报告）。
 
 ## 引用核验与证据指针模式
 

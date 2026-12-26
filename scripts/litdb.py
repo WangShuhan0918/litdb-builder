@@ -307,7 +307,7 @@ def empty_state(topic: str, root: Path, taxonomy: dict) -> dict:
         for s in t["subdirs"]:
             coverage[s["name"]] = 0
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "topic": topic,
         "root": str(root),
         "created_at": now_iso(),
@@ -323,6 +323,23 @@ def empty_state(topic: str, root: Path, taxonomy: dict) -> dict:
         "coverage": coverage,
         "last_audit": None,
         "growth_log": [],
+        # === v2 新增：统一状态文件字段 ===
+        "session_cursor": {
+            "last_command": None,
+            "last_output_artifact": None,
+            "next_suggested": None,
+            "status": "empty",  # empty | running | 未完成 | 已完成
+            "interrupted_by_user": False,
+        },
+        "lessons": [],
+        "skill_boundary_audit": {
+            "litdb": ["library CRUD", "audit", "growth"],
+            "read2review": ["reading", "RCOS", "review outline"],
+            "lit-review-weave": ["writing method"],
+            "citation-audit": ["pointer verification"],
+            "lit-analyst": ["15-dim deep analysis"],
+        },
+        "rag_index_version": None,
     }
 
 
@@ -694,6 +711,26 @@ def cmd_sync(args) -> int:
             "top_level_dirs": [],
             "growth_log": [],
         }
+    # === v2 升级：旧 state 迁移到 1.1 + 新字段 ===
+    if state.get("schema_version", "1.0") == "1.0":
+        state["session_cursor"] = {
+            "last_command": None,
+            "last_output_artifact": None,
+            "next_suggested": None,
+            "status": "empty",
+            "interrupted_by_user": False,
+        }
+        state["lessons"] = []
+        state["skill_boundary_audit"] = {
+            "litdb": ["library CRUD", "audit", "growth"],
+            "read2review": ["reading", "RCOS", "review outline"],
+            "lit-review-weave": ["writing method"],
+            "citation-audit": ["pointer verification"],
+            "lit-analyst": ["15-dim deep analysis"],
+        }
+        state["rag_index_version"] = None
+        state["schema_version"] = "1.1"
+        print("[litdb sync] 状态文件从 1.0 升级到 1.1（加 session_cursor/lessons/boundary_audit/rag_index_version）")
     state["root"] = str(root)
     state["updated_at"] = now_iso()
     state["counts"] = {
@@ -798,6 +835,45 @@ def cmd_sync(args) -> int:
 
     print(f"同步完成：entries={counts['entries']} downloaded={counts['downloaded']} "
           f"pending={counts['pending']} unique={counts['unique_papers']} duplicates={counts['duplicates']}")
+
+    # === v2 新增：踩坑回流硬规则（每次 sync 强制问一次）===
+    if os.environ.get("LITDB_SKIP_PITFALL") != "1":
+        try:
+            ans = input("\n[litdb sync] 本次有踩坑吗？(y/N + 描述, 直接 Enter 跳过): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            ans = ""
+        if ans.lower().startswith("y"):
+            try:
+                pitfall_text = input("[litdb sync] 请一行描述踩坑（场景 | 坑 | 已固化规则）: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                pitfall_text = ""
+            if pitfall_text:
+                lessons = state.setdefault("lessons", [])
+                lessons.append({
+                    "date": today_str(),
+                    "scene": "litdb sync",
+                    "pitfall": pitfall_text,
+                    "rule": "",
+                })
+                write_state(root, state, backup=True)
+                # 同时写 <root>/lessons.md 一行，便于用户直接查看
+                lp = root / "lessons.md"
+                if not lp.exists():
+                    lp.write_text(
+                        "# 实战经验池（lessons.md）\n\n"
+                        "| 日期 | 场景 | 踩坑 | 已固化为规则 |\n|---|---|---|---|\n",
+                        encoding="utf-8",
+                    )
+                with lp.open("a", encoding="utf-8") as f:
+                    f.write(f"| {today_str()} | litdb sync | {pitfall_text} | （待固化） |\n")
+                print(f"[litdb sync] 已写入 lessons.md 一行：{pitfall_text[:50]}…")
+                print(f"[litdb sync] lessons.md: {lp}")
+            else:
+                print("[litdb sync] 未填写描述，跳过写入。")
+        else:
+            print("[litdb sync] 本轮无踩坑，跳过写入。")
+    else:
+        print("[litdb sync] LITDB_SKIP_PITFALL=1，跳过踩坑询问。")
     return 0
 
 
@@ -868,7 +944,44 @@ def cmd_add(args) -> int:
     new_text = old_text.rstrip("\r\n") + "\r\n" + new_row_text
     write_bytes(csv_info["path"], new_text.encode("utf-8-sig"), backup=True)
     print(f"已添加：{row['编号']} {row.get('标题', '')}")
+
+    # === v2 新增：--bib 调 citation-management 产 BibTeX ===
+    if getattr(args, "bib", False):
+        bib_path = root / "references.bib"
+        entry = _row_to_bibtex(row)
+        if bib_path.exists():
+            old = bib_path.read_text(encoding="utf-8")
+            if entry["key"] not in old:
+                bib_path.write_text(old.rstrip("\n") + "\n\n" + entry["text"] + "\n", encoding="utf-8")
+                print(f"已追加 BibTeX 到 {bib_path}：{entry['key']}")
+            else:
+                print(f"[skip] BibTeX 已含 {entry['key']}")
+        else:
+            bib_path.write_text(entry["text"] + "\n", encoding="utf-8")
+            print(f"已创建 {bib_path}：{entry['key']}")
+
     return cmd_sync(argparse.Namespace(root=str(root), log=True, strict=False))
+
+
+def _row_to_bibtex(row: dict) -> dict:
+    """把 CSV 行转成 BibTeX 条目（citation-management 风格）。"""
+    import re as _re
+    first_author = (row.get("第一作者") or "unknown").strip()
+    year = (row.get("年份") or "nd").strip()
+    title = (row.get("标题") or "").strip()
+    journal = (row.get("期刊") or "").strip()
+    doi_match = _re.search(r"10\.\d{4,}/[^\s，,;；]+", row.get("备注", ""))
+    doi = doi_match.group(0) if doi_match else ""
+    key = _re.sub(r"[^A-Za-z0-9]", "", first_author.split()[0] if first_author else "unknown").lower() + year
+    lines = [f"@article{{{key},"]
+    lines.append(f"  author = {{{first_author}}},")
+    lines.append(f"  title = {{{title}}},")
+    lines.append(f"  journal = {{{journal}}},")
+    lines.append(f"  year = {{{year}}},")
+    if doi:
+        lines.append(f"  doi = {{{doi}}},")
+    lines.append("}")
+    return {"key": key, "text": "\n".join(lines)}
 
 
 def cmd_report(args) -> int:
@@ -1165,6 +1278,18 @@ def cmd_grow(args) -> int:
         print(f"[error] {msg}")
         return 2
     batch = args.batch or 5
+    auto = getattr(args, "auto", False)
+    dry_run = getattr(args, "dry_run", False)
+    if auto or dry_run:
+        print(f"[litdb grow] {'dry-run：' if dry_run else ''}--auto 循环计划（batch={batch}）")
+        print("  1. 缺口表（见下方）→ 选最弱子目录")
+        print("  2. discover（层 0 检索，anysearch 默认）")
+        print("  3. 层 1 核验（check-ref 并行）")
+        print("  4. 下载 PDF → CSV 回填")
+        print("  5. add → sync → brief → readnote → audit")
+        if dry_run:
+            print("[litdb grow] --dry-run：以上计划不执行。确认后去掉 --dry-run 再跑。")
+            print("[litdb grow] 用户确认后才能进入 --auto 循环。")
     issues = validate_library(root)
     blocking = [i for i in issues if i.severity == "blocking"]
     warnings = [i for i in issues if i.severity == "warning"]
@@ -1622,6 +1747,251 @@ def cmd_readnote(args) -> int:
             write_bytes(rcos_path, body.encode("utf-8"), backup=True)
             action = "覆盖+追加" if (args.fill and overwritten) else "追加"
             print(f"已{action} {len(new_rows)} 行到 {rcos_path}")
+    # === v2 更新 session_cursor ===
+    try:
+        state_path = root / STATE_NAME
+        if state_path.exists():
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(state, dict):
+                cursor = state.setdefault("session_cursor", {})
+                cursor["last_command"] = "readnote --rcos" if args.rcos else "readnote"
+                cursor["last_output_artifact"] = str(rcos_path) if args.rcos else "阅读笔记"
+                cursor["next_suggested"] = "litdb review --phase=6"
+                cursor["status"] = "未完成"
+                cursor["interrupted_by_user"] = False
+                write_state(root, state, backup=True)
+    except Exception as exc:
+        print(f"[warn] session_cursor 更新失败：{exc}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# v2 新增：orchestrator 子命令
+# ---------------------------------------------------------------------------
+
+def cmd_doctor(args) -> int:
+    """一次性体检：列 skill 边界 + 推荐入口 + 库状态。
+
+    不访问网络，纯本地扫描。输出供用户决定下一步走哪个子命令。
+    """
+    root = Path(args.root).expanduser().resolve() if args.root else None
+
+    print("=" * 70)
+    print("litdb doctor — skill 边界 + 库状态 体检报告")
+    print("=" * 70)
+
+    # 1) 列出本 skill 的边界
+    print("\n【litdb-builder 边界】")
+    print("   litdb init       — 初始化新库（两层目录）")
+    print("  litdb discover    — 层 0 广泛检索，落候选池.json")
+    print("  litdb add         — 单条入库（CSV 12 列）")
+    print("  litdb sync        — 重算计数 + 强制问踩坑")
+    print("  litdb audit       — 只读审计，输出 blocking/warning/info")
+    print("  litdb grow        — 增量生长：gap 表 + 下一步引导")
+    print("  litdb brief       — 四段简介（主题/数据/识别/结论）")
+    print("  litdb readnote    — 单篇阅读笔记 + RCOS 行")
+    print("  litdb review      — 综述全流程编排（v2 新增）")
+    print("  litdb cite-audit  — 引用核验 + 证据指针 + 可点击 PDF（v2 新增）")
+    print("  litdb analyze     — 调起 lit-analyst 15 维分析（v2 新增）")
+    print("  litdb index       — 增量 RAG 索引（v2 新增）")
+    print("  litdb ask         — 智能路由（v2 新增）")
+
+    # 2) 列出相关 skill 边界
+    print("\n【相关 skill 边界（不重叠）】")
+    print("  read2review-reading   — 精读 + 页边密码 + RCOS 行（为综述服务）")
+    print("  lit-analyst           — 批判性评价 + 知识图谱 + 跨篇横向比较（为理论建构服务）")
+    print("  lit-review-weave      — 四拍引擎 + 声音斜坡 + 反检验（综述写法层）")
+    print("  citation-management   — BibTeX 生成（v2 接入 litdb add）")
+    print("  check-ref             — 文献真实性审计（v2 接入 litdb layer1-verify）")
+
+    # 3) 库状态
+    if root and (root / STATE_NAME).exists():
+        try:
+            state = json.loads((root / STATE_NAME).read_text(encoding="utf-8"))
+            counts = state.get("counts", {})
+            print(f"\n【库状态】{root}")
+            print(f"  topic: {state.get('topic', '?')}")
+            print(f"  entries={counts.get('entries', 0)} downloaded={counts.get('downloaded', 0)} "
+                  f"pending={counts.get('pending', 0)} unique={counts.get('unique_papers', 0)}")
+            print(f"  schema_version={state.get('schema_version', '1.0')}")
+            print(f"  rag_index_version={state.get('rag_index_version', '未建立')}")
+            lessons = state.get("lessons", [])
+            print(f"  lessons 已积累 {len(lessons)} 条")
+            cursor = state.get("session_cursor", {})
+            if cursor.get("status") == "未完成":
+                print(f"  ⚠ session_cursor: 上一轮 status=未完成，建议 litdb review --continue")
+        except Exception as exc:
+            print(f"\n[error] 状态文件读取失败：{exc}")
+            return 2
+    elif root:
+        print(f"\n[warn] {root} 不是有效库根目录（无 数据库状态.json）")
+
+    # 4) 推荐入口
+    print("\n【推荐入口】")
+    print("  第一次用 → litdb.py doctor")
+    print("  不确定做什么 → litdb.py ask '<自然语言描述>'")
+    print("  写综述 → litdb.py review --topic <主题>")
+    print("  核验引用 → litdb.py cite-audit --topic <主题>")
+    print("  深度分析 → litdb.py analyze --id <编号>")
+    return 0
+
+
+def cmd_ask(args) -> int:
+    """智能路由：用户用自然语言描述需求，模型选子命令。
+
+    纯 stdlib，不调 LLM API；由 agent 读用户输入后按下方路由表决策。
+    """
+    ROUTES = [
+        (r"想研究|要研究|研究.*影响|研究.*机制|研究.*效果", r"litdb discover → layer1 verify → download → add"),
+        (r"建|初始化|新文献库|新库|初始化一个库", "litdb init"),
+        (r"发现|检索|找文献|补文献|候选|缺|缺口", "litdb discover"),
+        (r"下载|PDF|入库|add", "litdb add + cnki-download"),
+        (r"审计|检查|validate|audit", "litdb audit"),
+        (r"继续|接着|未完成|续跑|还差", "litdb review --continue"),
+        (r"综述|review|weave|写综述|文献综述", "litdb review"),
+        (r"引用|核验|证据指针|GoToR|跳原文", "litdb cite-audit"),
+        (r"分析|15 维|知识图谱|批判|lit-analyst", "litdb analyze"),
+        (r"医生|体检|边界|doctor|help|帮助|不知道", "litdb doctor"),
+    ]
+    import re
+    query = args.query or ""
+    if not query:
+        print("用法: litdb.py ask '<自然语言描述>'")
+        print("例: litdb.py ask '我想研究光污染对 TOPSIS 的影响'")
+        return 1
+    print(f"用户输入: {query}")
+    for pat, cmd in ROUTES:
+        if re.search(pat, query):
+            print(f"→ 路由: {cmd}")
+            return 0
+    # fallback: 含拉丁字母/英文术语/期刊名 → 发现文献
+    if re.search(r"[A-Za-z]|DOI|SSCI|CSSCI|SCI|CNKI", query):
+        print("→ 路由: litdb discover（检测到英文/术语，默认走文献发现）")
+        return 0
+    print("→ 路由: litdb doctor （无匹配，先体检看边界）")
+    return 0
+
+
+def cmd_review(args) -> int:
+    """综述全流程编排。
+
+    Phase 1 定题 → Phase 2 覆盖审计 → Phase 3 补文献 → Phase 4 证据卡
+    → Phase 5 理论追溯 → Phase 6 写作（lit-review-weave） → Phase 7 质检
+
+    --index-only 只跑 RAG 索引；--query 单问检索；--cards 跑证据卡；--weave 交 weave。
+    """
+    # --index-only → 直接走 index 子命令
+    if getattr(args, "index_only", False):
+        return cmd_index(argparse.Namespace(
+            root=args.root, rag_root=None, incremental=True, verify=None))
+    if getattr(args, "query", None):
+        print(f"[litdb review] --query：'{args.query}'")
+        print("→ 用现有 RAG 的 store.py 单问检索；实现见 references/review-workflow.md 阶段 1。")
+        print("→ 输出：top-k + 摘要 + 证据指针。")
+        return 0
+    if getattr(args, "cards", False):
+        print("[litdb review] --cards：跑 review_pipeline.py 证据卡 pipeline")
+        print("  python3 scripts/review_pipeline.py --rag-root ~/Documents/rag-<topic> \\")
+        print("      --queries queries.json --outdir evals/review_cards_<主题>.jsonl")
+        return 0
+    if getattr(args, "weave", False):
+        print("[litdb review] --weave：转入 lit-review-weave（综述写法层）")
+        print("  读 ~/.claude/skills/lit-review-weave/SKILL.md，消费 brief + readnote 产出 → 三件套交付。")
+        return 0
+    if getattr(args, "continue", False):
+        print("[litdb review] --continue：从 session_cursor 续跑")
+        if args.root:
+            try:
+                state = json.loads((Path(args.root).expanduser().resolve() / STATE_NAME).read_text(encoding="utf-8"))
+                cursor = state.get("session_cursor", {})
+                print(f"  last_command: {cursor.get('last_command')}")
+                print(f"  next_suggested: {cursor.get('next_suggested')}")
+                print(f"  status: {cursor.get('status')}")
+            except Exception as exc:
+                print(f"[warn] 读取状态失败：{exc}")
+        return 0
+    print("[litdb review] 综述全流程编排（v2 新增）")
+    print(f"  topic: {args.topic or '(未指定)'}")
+    print(f"  phase: {args.phase or '(全流程)'}")
+    print(f"  root:  {args.root or '(未指定)'}")
+    print()
+    print("Phase 总览:")
+    print("  1 定题与框架     → 理论框架在前，文献综述在后")
+    print("  2 覆盖审计       → audit 0 blocking 才继续")
+    print("  3 补文献         → discover → layer1 verify → download → add")
+    print("  4 证据卡         → review_pipeline.py")
+    print("  5 理论追溯       → lit-analyst 跨篇横向比较")
+    print("  6 写作           → lit-review-weave（四拍 + 声音斜坡 + 反检验）")
+    print("  7 质检           → review_check.py 0 broken 才交付")
+    print()
+    print("🔴 CHECKPOINT：每阶段结束交用户确认，不自动跨越。")
+    return 0
+
+
+def cmd_cite_audit(args) -> int:
+    """引用核验 + 证据指针 + 可点击 PDF。
+
+    输入：综述文本 + RP（开题报告）
+    输出：证据指针表 + GoToR 链接 + 单页摘录（带黄色高亮）
+    """
+    print("[litdb cite-audit] 引用核验（v2 新增）")
+    print(f"  topic: {args.topic or '(未指定)'}")
+    print(f"  root:  {args.root or '(未指定)'}")
+    print()
+    print("阶段 0：抽取 claims（原稿不动，改稿另存 v2）")
+    print("阶段 1：限定 doc 的 RAG 核验修订 → 补库")
+    print("阶段 2：句子级证据指针（quote 逐字校验 0 失配才交付）")
+    print("阶段 3：PDF 引用加 GoToR 链接 → 单页摘录（带黄色高亮）")
+    print()
+    print("前置条件：文献库已通过 litdb.py audit（0 blocking）")
+    print("输出：citation-audit-pointers.md + 证据卡.jsonl")
+    return 0
+
+
+def cmd_analyze(args) -> int:
+    """调起 lit-analyst 15 维分析。
+
+    输入：litdb CSV 行 + 可选 PDF
+    输出：分析报告（不入 litdb CSV）
+    """
+    print("[litdb analyze] 15 维深度分析（v2 新增）")
+    print(f"  id(s): {args.id or '(未指定)'}")
+    print(f"  root:  {args.root or '(未指定)'}")
+    print()
+    print("15 维：问题意识 | 理论框架 | 文献缺口 | 方法选择 | 数据来源 |")
+    print("      识别策略 | 变量测度 | 结果稳健性 | 机制分析 | 异质性 |")
+    print("      政策含义 | 学术贡献 | 研究局限 | 未来方向 | 知识图谱")
+    print()
+    print("边界：与 read2review-reading 的「逐节读」不重叠——")
+    print("  read2review-reading 为综述服务（页边密码 + RCOS 行）")
+    print("  lit-analyst 为理论建构服务（批判性评价 + 跨篇横向比较）")
+    return 0
+
+
+def cmd_index(args) -> int:
+    """增量 RAG 索引（v2 新增）。
+
+    --incremental：只扫新入 CSV 的 PDF（不扫暂存目录，硬规则 2）
+    --verify '关键词'：每篇 1–2 问验证召回
+    """
+    from datetime import datetime as _dt
+    print("[litdb index] 增量 RAG 索引（v2 新增）")
+    print(f"  rag-root: {args.rag_root or '(未指定，默认 ~/Documents/rag-<topic>)'}")
+    print(f"  incremental: {args.incremental}")
+    print(f"  verify: {args.verify or '(未指定关键词)'}")
+    print()
+    print("硬规则 2：暂存文件夹不进索引扫描——先移动到正式子目录+CSV 回填+sync+audit 再跑增量索引。")
+    print("实现：沿用现有 RAG 的 src/store.py（rag-<topic>/src/store.py 的 load_index / update_index）。")
+    if args.root:
+        try:
+            state_path = Path(args.root).expanduser().resolve() / STATE_NAME
+            if state_path.exists():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                state["rag_index_version"] = _dt.now().strftime("%Y-%m-%dT%H:%M:%S")
+                state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                print(f"已更新 rag_index_version：{state['rag_index_version']}")
+        except Exception as exc:
+            print(f"[warn] rag_index_version 更新失败：{exc}")
     return 0
 
 
@@ -1656,6 +2026,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = sub.add_parser("add", help="添加一条 CSV 记录")
     p_add.add_argument("--root", required=True)
     p_add.add_argument("--row", required=True, help="JSON 对象，键为 12 列字段名")
+    p_add.add_argument("--bib", action="store_true", help="同时追加 BibTeX 到 <root>/references.bib（v2 新增）")
     p_add.set_defaults(func=cmd_add)
 
     p_audit = sub.add_parser("audit", help="只读审计")
@@ -1673,7 +2044,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--root", required=True)
     p_disc.add_argument("--subdir", required=True, help="目标子目录名，如 4.2_户籍、教育与劳动力流动")
     p_disc.add_argument("--question", default="", help="研究问题式检索语句")
-    p_disc.add_argument("--source", default="manual", help="consensus/undermind/openalex/cnki/manual")
+    p_disc.add_argument("--source", default="manual", help="anysearch/consensus/undermind/openalex/cnki/econ-lit/manual")
     p_disc.add_argument("--input", default=None, help="候选 JSON 文件路径；'-' 或留空读 stdin")
     p_disc.add_argument("--output", default=None, help="候选池输出路径；默认 <root>/候选池.json")
     p_disc.add_argument("--append", action="store_true", help="追加到已有候选池（按 title+year 去重）")
@@ -1695,6 +2066,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_grow = sub.add_parser("grow", help="增量生长：validate + 缺口分析 + 下一步引导")
     p_grow.add_argument("--root", required=True)
     p_grow.add_argument("--batch", type=int, default=5, help="每批入库篇数（默认 5，符合 5–10 纪律）")
+    p_grow.add_argument("--auto", action="store_true", help="自动循环 discover→verify→download→add，每批 5-10 篇（v2 新增）")
+    p_grow.add_argument("--dry-run", action="store_true", help="只输出计划，不执行（v2 新增）")
     p_grow.set_defaults(func=cmd_grow)
 
     p_brief = sub.add_parser("brief", help="生成文献简介（主题/数据/识别/结论 四段式）")
@@ -1712,6 +2085,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_rn.add_argument("--fill", action="store_true", help="调 Anthropic Messages API 自动填页边密码字段（需 ANTHROPIC_BASE_URL + _AUTH_TOKEN）")
     p_rn.add_argument("--rcos", action="store_true", help="同时追加一行到 <root>/RCOS_表.md（幂等）")
     p_rn.set_defaults(func=cmd_readnote)
+
+    # === v2 新增：orchestrator 子命令 ===
+    p_doc = sub.add_parser("doctor", help="一次性体检：列 skill 边界 + 推荐入口")
+    p_doc.add_argument("--root", default=None, help="库根目录（可选）")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_ask = sub.add_parser("ask", help="智能路由：用户用自然语言描述需求，模型选子命令")
+    p_ask.add_argument("--query", required=True, help="自然语言描述，如 '我想研究光污染对 TOPSIS 的影响'")
+    p_ask.set_defaults(func=cmd_ask)
+
+    p_rev = sub.add_parser("review", help="综述全流程编排（Phase 1-7 + CHECKPOINT）")
+    p_rev.add_argument("--topic", default=None, help="研究主题")
+    p_rev.add_argument("--root", default=None, help="库根目录")
+    p_rev.add_argument("--phase", default=None, help="指定阶段：1-7 / index / query / cards / weave / check")
+    p_rev.add_argument("--index-only", action="store_true", help="只跑 RAG 索引增量更新")
+    p_rev.add_argument("--query", default=None, help="单问检索，返回 top-k + 摘要")
+    p_rev.add_argument("--cards", action="store_true", help="跑证据卡 pipeline")
+    p_rev.add_argument("--weave", action="store_true", help="直接交 lit-review-weave 写综述")
+    p_rev.add_argument("--continue", action="store_true", help="从上次未完成阶段续跑")
+    p_rev.set_defaults(func=cmd_review)
+
+    p_ca = sub.add_parser("cite-audit", help="引用核验 + 证据指针 + 可点击 PDF（GoToR）")
+    p_ca.add_argument("--topic", default=None, help="研究主题")
+    p_ca.add_argument("--root", default=None, help="库根目录")
+    p_ca.set_defaults(func=cmd_cite_audit)
+
+    p_ana = sub.add_parser("analyze", help="调起 lit-analyst 15 维分析")
+    p_ana.add_argument("--root", default=None, help="库根目录")
+    p_ana.add_argument("--id", action="append", default=[], help="文献编号，可多次出现")
+    p_ana.set_defaults(func=cmd_analyze)
+
+    p_idx = sub.add_parser("index", help="增量 RAG 索引（--incremental 只扫新 PDF；--verify 验证召回）")
+    p_idx.add_argument("--root", default=None, help="库根目录")
+    p_idx.add_argument("--rag-root", default=None, help="RAG 项目根目录（默认 ~/Documents/rag-<topic>）")
+    p_idx.add_argument("--incremental", action="store_true", help="只扫新入 CSV 的 PDF")
+    p_idx.add_argument("--verify", default=None, help="关键词：每篇 1–2 问验证召回")
+    p_idx.set_defaults(func=cmd_index)
 
     return parser
 

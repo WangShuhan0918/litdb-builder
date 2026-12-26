@@ -205,7 +205,7 @@ def step_9_export(tmp: Path) -> None:
     print("Step 9: export markdown")
     root = tmp / "lib"
     p = run(root, "export", "--format", "markdown", "--topic", "数字化转型与企业创新", expect=0)
-    check("export 生成 markdown 文件", (root / "引用清单_2026-12-25.md").exists())
+    check("export 生成 markdown 文件", any(x.name.startswith("引用清单_") and x.suffix == ".md" for x in root.iterdir()))
     p2 = run(root, "export", "--format", "csv", expect=0)
     check("export 生成 csv 文件", any(x.name.startswith("导出_文献索引_") for x in root.iterdir()))
 
@@ -285,6 +285,20 @@ def step_11_brief(tmp: Path) -> None:
     check("文献简介.md 生成", brief_path.exists())
 
 
+def step_12_lit_review_weave_routing(tmp: Path) -> None:
+    print("Step 12: lit-review-weave routing intact")
+    skill_dir = SKILL_DIR
+    skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    check("路由节引用 lit-review-weave", "lit-review-weave" in skill_md)
+    check("文献综述模式节引用 lit-review-weave", "Phase 6 写作的写法层" in skill_md)
+    check("brief → readnote → lit-review-weave 交接链", "brief → readnote → lit-review-weave" in skill_md)
+    rw_path = skill_dir / "references" / "review-workflow.md"
+    rw_text = rw_path.read_text(encoding="utf-8") if rw_path.exists() else ""
+    check("review-workflow.md Phase 6 引用 lit-review-weave", "lit-review-weave" in rw_text)
+    check("review-workflow.md 提到 brief 交接", "文献简介.md" in rw_text)
+    check("review-workflow.md 提到 readnote 交接", "阅读笔记" in rw_text or "RCOS_表.md" in rw_text)
+
+
 def step_12_citation_audit_file(tmp: Path) -> None:
     print("Step 12: citation-audit-pointers.md is first-class citizen")
     skill_dir = SKILL_DIR
@@ -341,6 +355,7 @@ def main() -> int:
         step_9_export(tmp)
         step_10_readnote(tmp)
         step_11_brief(tmp)
+        step_12_lit_review_weave_routing(tmp)
         step_12_citation_audit_file(tmp)
         step_13_review_check(tmp)
     finally:

@@ -79,10 +79,27 @@ python3 review_pipeline.py \
 
 ### Phase 6 写作
 
-- 顺序：理论框架与概念重构 → 文献对话与研究切口 → 结论；
+写法层转入 `~/.claude/skills/lit-review-weave/SKILL.md`（litdb-builder 只管原料，不管写法）。
+交接顺序：brief 四段简介 → readnote RCOS 行 → lit-review-weave 三件套交付。
+
+litdb-builder 产出（原料，已就绪）：
+
+- `文献简介.md`：每篇 brief（主题 / 数据 / 识别 / 结论）；
+- `阅读笔记/<ID>_笔记.md`：每篇 readnote（RCOS 行 + POC 清单 + RAT 草稿 + 三问）；
+- `RCOS_表.md`：跨篇并排表（ROF/SPL/CPL/GAP/POC/RFW/RAT/主题词/定位）。
+
+lit-review-weave 产出（写法，需交给它）：
+
+- 综述全节文本（一石一柱 + 四拍 + 声音斜坡）；
+- 论证拆解表（`assets/argument-map.md`）；
+- 审计报告（十三项审计门 Pass/Fail + 声音占比核算）。
+
+litdb-builder 侧保留的约束：
+
 - 引用直接嵌入（作者，年份）链接：`[（作者，年份）](库内 PDF 绝对路径)`；
 - 摘要级引用链接 DOI 并带 `摘要†` 标记；
-- 对比性段落标注"对话结果"，明确两支证据的调和条件。
+- 对比性段落标注"对话结果"，明确两支证据的调和条件；
+- 写完仍跑 `review_check.py` 0 broken 才交付。
 
 ### Phase 7 质检（交付前强制）
 
