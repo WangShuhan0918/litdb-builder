@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>litdb-builder workflow</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #ffffff; color: #111827;
+    font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  .canvas { width: 1600px; padding: 32px 40px 24px; }
+  .head { display: flex; align-items: baseline; gap: 14px; }
+  .head h1 { font-size: 30px; margin: 0; letter-spacing: .5px; }
+  .head .en { font-size: 15px; color: #6b7280; }
+  .sub { color: #6b7280; font-size: 14px; margin: 4px 0 18px; }
+
+  /* 输入条 */
+  .inputbar {
+    border: 2px solid #c7d2fe; background: #eef2ff; border-radius: 12px;
+    padding: 9px 16px; font-size: 14px; margin-bottom: 4px; display: flex; gap: 22px; align-items: center;
+  }
+  .inputbar b { color: #3730a3; font-size: 14px; }
+  .inputbar .k { color: #3730a3; font-weight: 700; }
+
+  .down { text-align: center; color: #9ca3af; font-size: 21px; line-height: 1.05; margin: 1px 0; }
+
+  /* 行与盒子 */
+  .row { display: flex; align-items: stretch; }
+  .box {
+    border: 2px solid; border-radius: 10px; padding: 8px 12px 9px; flex: 1; min-width: 0;
+  }
+  .box .k { font-size: 11px; font-weight: 700; letter-spacing: .4px; opacity: .72; }
+  .box .t { font-size: 15px; font-weight: 700; margin-top: 1px; }
+  .box .d { font-size: 11.8px; color: #374151; line-height: 1.42; margin-top: 3px; }
+  .arr { flex: 0 0 26px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #9ca3af; }
+
+  /* 语义色 */
+  .blue   { border-color: #93c5fd; background: #eff6ff; }
+  .blue .k { color: #1e40af; }
+  .green  { border-color: #86efac; background: #f0fdf4; }
+  .green .k, .green .t { color: #166534; }
+  .orange { border-color: #fdba74; background: #fff7ed; }
+  .orange .k, .orange .t { color: #9a3412; }
+  .purple { border-color: #d8b4fe; background: #faf5ff; }
+  .purple .k, .purple .t { color: #6b21a8; }
+  .gray   { border-color: #d1d5db; background: #f9fafb; }
+  .gray .k, .gray .t { color: #374151; }
+  .red    { border: 2px dashed #f87171; background: #fef2f2; border-radius: 10px; }
+  .red .k, .red .t { color: #b91c1c; }
+  .checkpoint { border: 2px solid #f59e0b; background: #fffbeb; border-radius: 10px; padding: 6px 10px; flex: 0 0 205px; }
+  .checkpoint .t { font-size: 13px; font-weight: 700; color: #92400e; }
+  .checkpoint .d { font-size: 11px; color: #92400e; line-height: 1.35; margin-top: 2px; }
+
+  /* 分阶段面板 */
+  .panel { border: 2px solid; border-radius: 14px; padding: 8px 12px 10px; }
+  .panel .ph { font-size: 13.5px; font-weight: 800; margin-bottom: 6px; display: flex; align-items: baseline; gap: 8px; }
+  .panel .ph .pen { font-size: 11.5px; font-weight: 600; opacity: .7; }
+  .panel.blue { border-color: #93c5fd; background: #dbeafe33; }
+  .panel.blue .ph { color: #1e40af; }
+  .panel.green { border-color: #86efac; background: #dcfce733; }
+  .panel.green .ph { color: #166534; }
+  .panel.orange { border-color: #fdba74; background: #ffedd533; }
+  .panel.orange .ph { color: #9a3412; }
+  .panel.purple { border-color: #d8b4fe; background: #f3e8ff33; }
+  .panel.purple .ph { color: #6b21a8; }
+  .panel.gray { border-color: #d1d5db; background: #f3f4f633; }
+  .panel.gray .ph { color: #374151; }
+  .panel .row + .row { margin-top: 6px; }
+  .panel .box { background: #ffffff; border-width: 1.5px; }
+
+  /* 产物标签 */
+  .pill {
+    display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 999px;
+    background: #fef3c7; border: 1px solid #fcd34d; color: #92400e;
+    font-size: 10.5px; font-weight: 700; white-space: nowrap;
+  }
+  .note { font-size: 11.5px; color: #6b7280; margin-top: 4px; }
+  .note b { color: #374151; }
+
+  .gap { height: 7px; }
+
+  /* 图例 */
+  .legend { display: flex; align-items: center; gap: 18px; margin-top: 14px; padding-top: 10px; border-top: 1.5px solid #e5e7eb; font-size: 12px; color: #4b5563; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { display: inline-block; width: 22px; height: 12px; border-radius: 4px; border: 2px solid; }
+  .legend .sep { color: #d1d5db; }
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <div class="head">
+    <h1>litdb-builder 工作逻辑</h1>
+    <span class="en">Workflow</span>
+  </div>
+  <div class="sub">研究主题 → 可被 AI 检索的两层文献库 → 可溯源综述原料 · 每个阶段产出一个可检查的文件</div>
+
+  <!-- 输入 -->
+  <div class="inputbar">
+    <b>📥 输入</b>
+    <span><span class="k">topic</span> 研究主题</span>
+    <span><span class="k">root</span> 库根目录</span>
+    <span><span class="k">PDF</span> 已下载全文（可选）</span>
+    <span style="margin-left:auto;color:#6366f1">入口：<b>litdb.py</b>（18 个子命令）· SKILL.md</span>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 结构阶段 -->
+  <div class="panel blue">
+    <div class="ph">①–③ 结构阶段 <span class="pen">Structure · Phase 1–3</span></div>
+    <div class="row">
+      <div class="box">
+        <div class="k">① 目录定稿</div>
+        <div class="t">taxonomy.json</div>
+        <div class="d">两层：总目录 4–6 个 + 子目录<br>相互独立、完全穷尽（不重叠）</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">② litdb init</div>
+        <div class="t">建目录树 + CSV</div>
+        <div class="d">README_文献索引.csv（12 列）· README.md<br>Starter List · 数据库状态.json</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">③ Starter List</div>
+        <div class="t">每子目录 2–3 篇</div>
+        <div class="d">未核验字段标「待核实」<br>不编造 DOI / 年份 / 页码</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="checkpoint">
+        <div class="t">🔴 CHECKPOINT</div>
+        <div class="d">目录表 + 候选 5–10 篇<br>用户确认后才进下一步</div>
+      </div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 增量生长 -->
+  <div class="panel green">
+    <div class="ph">④ 增量生长 <span class="pen">Incremental grow · 每轮 5–10 篇 · 层 0 → 层 1</span></div>
+    <div class="row">
+      <div class="box" style="flex:1.05">
+        <div class="k">读状态</div>
+        <div class="t">读数据库状态.json</div>
+        <div class="d">条目数 / 已下载 / 待下载<br>按子目录找缺口</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.05">
+        <div class="k">缺口分析</div>
+        <div class="t">选最弱子目录</div>
+        <div class="d">&lt;2 篇 · 待下载<br>DOI 待核实</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.45">
+        <div class="k">层 0 广泛检索 · litdb discover</div>
+        <div class="t">撒 10–20 个候选</div>
+        <div class="d">默认 anysearch（academic 域）<br>可选 consensus · undermind · openalex · cnki · econ-lit</div>
+        <div><span class="pill">→ 候选池.json</span></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.05">
+        <div class="k">候选预筛</div>
+        <div class="t">留 5–10 篇</div>
+        <div class="d">贴合度 · 期刊级别<br>研究细节 · 共识信号</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.35">
+        <div class="k">层 1 核验</div>
+        <div class="t">≥2 来源交叉确认</div>
+        <div class="d">anysearch · OpenAlex / Crossref<br>check-ref 真实性核验（并行）</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1.05">
+        <div class="k">下载 PDF</div>
+        <div class="t">cnki-download / OA</div>
+        <div class="d">%PDF- 头 · &gt;50KB<br>不绕过验证码</div>
+      </div>
+    </div>
+    <div class="note"><b>入库纪律：</b>先下载 → 再填 CSV 元数据 → 最后定子目录（不要先分类后找文献）</div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 入库 -->
+  <div class="panel orange">
+    <div class="ph">④ 入库与笔记 <span class="pen">Add · Sync · Brief · Readnote</span></div>
+    <div class="row">
+      <div class="box">
+        <div class="k">litdb add</div>
+        <div class="t">单条入库</div>
+        <div class="d">12 列 CSV · --bib 产 references.bib</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb sync</div>
+        <div class="t">重算计数 + 踩坑询问</div>
+        <div class="d">更新 README / 状态 / Starter List<br>强制问「本次有踩坑吗？」</div>
+        <div><span class="pill">→ 数据库状态.json</span></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb brief</div>
+        <div class="t">四段简介</div>
+        <div class="d">主题 / 数据 / 识别 / 结论<br>速查卡，不入 CSV</div>
+        <div><span class="pill">→ 文献简介.md</span></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb readnote</div>
+        <div class="t">单篇阅读笔记 + RCOS 行</div>
+        <div class="d">read2review-reading 模板<br>--rcos 追加到跨篇并排表</div>
+        <div><span class="pill">→ 阅读笔记/ · RCOS_表.md</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 审计与汇报 -->
+  <div class="panel gray">
+    <div class="ph">⑤–⑥ 审计与汇报 <span class="pen">Audit · Report</span></div>
+    <div class="row">
+      <div class="box" style="flex:1.4">
+        <div class="k">⑤ litdb audit</div>
+        <div class="t">只读审计</div>
+        <div class="d">blocking / warning / info · 补丁前不自动修 blocking，先报用户</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box" style="flex:1">
+        <div class="k">⑥ litdb report</div>
+        <div class="t">导师汇报文案</div>
+        <div class="d">progress / wechat / email · 先说结论再给数字</div>
+      </div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 综述链路 -->
+  <div class="panel purple">
+    <div class="ph">综述链路 <span class="pen">Review pipeline · Phase 1–7 · 与 review-workflow.md 对应</span></div>
+    <div class="row">
+      <div class="box">
+        <div class="k">litdb review</div>
+        <div class="t">--index-only</div>
+        <div class="d">增量 RAG 索引</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb review</div>
+        <div class="t">--query</div>
+        <div class="d">单问检索 top-k</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb review</div>
+        <div class="t">--cards</div>
+        <div class="d">证据卡 pipeline</div>
+        <div><span class="pill">→ 证据卡.jsonl</span></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb review</div>
+        <div class="t">--weave</div>
+        <div class="d">lit-review-weave 四拍写作</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">review_check.py</div>
+        <div class="t">质检 0 broken</div>
+        <div class="d">链接校验 · 编号残留 · † 一致性</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box">
+        <div class="k">litdb cite-audit</div>
+        <div class="t">引用核验</div>
+        <div class="d">句子级证据指针 · GoToR 可点击 PDF</div>
+      </div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- 反馈回路 -->
+  <div class="panel red" style="border-style:dashed; background:#fef2f2;">
+    <div class="ph" style="color:#b91c1c">自进化反馈回路 <span class="pen">Lessons → Rule → Regression</span></div>
+    <div class="row">
+      <div class="box red" style="flex:1">
+        <div class="k">踩坑</div>
+        <div class="t">sync 强制问</div>
+        <div class="d">「本次有踩坑吗？」</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box red" style="flex:1">
+        <div class="k">lessons.md</div>
+        <div class="t">写一行</div>
+        <div class="d">日期 | 场景 | 坑 | 规则</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box red" style="flex:1.25">
+        <div class="k">固化规则</div>
+        <div class="t">改 SKILL.md / references</div>
+        <div class="d">失败模式表 · 硬约束</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box red" style="flex:1">
+        <div class="k">regression.py</div>
+        <div class="t">回归验证</div>
+        <div class="d">当前 PASS=61 FAIL=0</div>
+      </div>
+      <div class="arr">→</div>
+      <div class="box red" style="flex:1">
+        <div class="k">下一轮</div>
+        <div class="t">更准</div>
+        <div class="d">回到 ④ 增量生长</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图例 -->
+  <div class="legend">
+    <span class="chip"><span class="swatch" style="border-color:#93c5fd;background:#eff6ff"></span>结构阶段</span>
+    <span class="chip"><span class="swatch" style="border-color:#86efac;background:#f0fdf4"></span>检索 · 核验 · 下载</span>
+    <span class="chip"><span class="swatch" style="border-color:#fdba74;background:#fff7ed"></span>入库 · 笔记</span>
+    <span class="chip"><span class="swatch" style="border-color:#d8b4fe;background:#faf5ff"></span>综述链路</span>
+    <span class="chip"><span class="swatch" style="border-color:#d1d5db;background:#f9fafb"></span>审计 · 汇报</span>
+    <span class="chip"><span class="swatch" style="border:2px dashed #f87171;background:#fef2f2"></span>反馈回路</span>
+    <span class="sep">|</span>
+    <span>实线箭头 = 主流程</span>
+    <span class="sep">|</span>
+    <span>🔸 琥珀色胶囊 = 产出文件</span>
+    <span class="sep">|</span>
+    <span>🔴 = 用户 CHECKPOINT</span>
+  </div>
+
+</div>
+</body>
+</html>

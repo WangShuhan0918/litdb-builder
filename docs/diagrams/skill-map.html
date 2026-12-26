@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>litdb-builder skill map</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #ffffff; color: #111827;
+    font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  .canvas { width: 1400px; padding: 30px 36px 24px; }
+  .head { display: flex; align-items: baseline; gap: 12px; }
+  .head h1 { font-size: 28px; margin: 0; }
+  .head .en { font-size: 14px; color: #6b7280; }
+  .sub { color: #6b7280; font-size: 13.5px; margin: 4px 0 18px; }
+
+  .map { display: grid; grid-template-columns: 360px 1fr 360px; gap: 14px; align-items: stretch; }
+
+  /* 簇卡片 */
+  .cluster { border: 2px solid; border-radius: 12px; padding: 8px 12px 10px; }
+  .cluster .ch { font-size: 13px; font-weight: 800; margin-bottom: 2px; display: flex; align-items: baseline; gap: 6px; }
+  .cluster .ch .c { font-size: 11px; font-weight: 600; opacity: .75; }
+  .cluster .call { font-size: 11px; color: #6b7280; margin-bottom: 7px; }
+  .cluster .call b { font-family: "SF Mono", Menlo, monospace; font-size: 10.5px; background: #ffffff88; border: 1px solid; border-radius: 4px; padding: 0 4px; }
+
+  .skill { display: inline-block; background: #ffffff; border: 1.5px solid; border-radius: 8px; padding: 4px 8px; margin: 3px 4px 0 0; font-size: 12.5px; font-weight: 600; }
+  .skill .tag { font-size: 10px; font-weight: 700; margin-left: 4px; padding: 1px 4px; border-radius: 3px; background: #ffffff; border: 1px solid; }
+  .row-inline { display: flex; flex-wrap: wrap; }
+
+  .green { border-color: #86efac; background: #f0fdf4; }
+  .green .ch { color: #166534; }
+  .green .skill { border-color: #86efac; color: #166534; }
+  .green .tag { color: #166534; border-color: #86efac; }
+  .blue { border-color: #93c5fd; background: #eff6ff; }
+  .blue .ch { color: #1e40af; }
+  .blue .skill { border-color: #93c5fd; color: #1e40af; }
+  .teal { border-color: #5eead4; background: #f0fdfa; }
+  .teal .ch { color: #115e59; }
+  .teal .skill { border-color: #5eead4; color: #115e59; }
+  .orange { border-color: #fdba74; background: #fff7ed; }
+  .orange .ch { color: #9a3412; }
+  .orange .skill { border-color: #fdba74; color: #9a3412; }
+  .purple { border-color: #d8b4fe; background: #faf5ff; }
+  .purple .ch { color: #6b21a8; }
+  .purple .skill { border-color: #d8b4fe; color: #6b21a8; }
+  .grey { border: 2px dashed #9ca3af; background: #f9fafb; }
+  .grey .ch { color: #4b5563; }
+
+  /* 中心 orchestrator */
+  .orch {
+    border: 2.5px solid #1e3a8a; background: #e0e7ff; border-radius: 16px;
+    padding: 10px 12px; display: flex; flex-direction: column;
+  }
+  .orch .oh { font-size: 15px; font-weight: 800; color: #1e3a8a; }
+  .orch .oh small { font-size: 11px; font-weight: 600; color: #3730a3; margin-left: 4px; }
+  .orch .osub { font-size: 11px; color: #3730a3; margin-top: 1px; }
+  .groups { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .grp { border: 1.5px solid #a5b4fc; border-radius: 8px; padding: 3px 5px; background: #ffffff; flex: 1 1 100%; }
+  .grp .gl { font-size: 10px; font-weight: 800; color: #4338ca; margin-bottom: 2px; }
+  .cmd { display: inline-block; font-family: "SF Mono", Menlo, monospace; font-size: 10.5px; color: #1e3a8a; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 4px; padding: 1px 4px; margin: 1px 2px 0 0; }
+
+  /* 中间两侧列 */
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .col .cluster { flex: 1; }
+
+  /* 废弃 */
+  .dep .skill { text-decoration: line-through; color: #6b7280; border-color: #d1d5db; background: #ffffff; text-decoration-thickness: 1.5px; }
+  .dep .note { font-size: 11.5px; color: #6b7280; margin-top: 6px; }
+  .dep .note b { color: #374151; }
+
+  /* 箭头注记 */
+  .arrownote { font-size: 11px; color: #6b7280; margin-top: 6px; }
+  .arrownote b { font-family: "SF Mono", Menlo, monospace; font-size: 10.5px; color: #111827; }
+
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 14px; padding-top: 10px; border-top: 1.5px solid #e5e7eb; font-size: 11.5px; color: #4b5563; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 18px; height: 11px; border-radius: 3px; border: 2px solid; display: inline-block; }
+  .sep { color: #d1d5db; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="head">
+    <h1>litdb-builder skill 路由图</h1>
+    <span class="en">Skill map</span>
+  </div>
+  <div class="sub">litdb.py 是唯一入口 · 外圈是它按阶段调起的 skill 与来源（颜色 = 功能簇）</div>
+
+  <div class="map">
+
+    <!-- 检索簇 -->
+    <div class="cluster green" style="grid-column: 1 / span 3;">
+      <div class="ch">检索簇 <span class="c">Discovery · 层 0</span></div>
+      <div class="call">调起：<b>litdb discover</b> · <b>litdb ask</b> · <b>litdb doctor</b></div>
+      <div class="row-inline">
+        <span class="skill">anysearch <span class="tag">默认 · academic 域</span></span>
+        <span class="skill">consensus</span>
+        <span class="skill">undermind</span>
+        <span class="skill">openalex</span>
+        <span class="skill">cnki-search</span>
+        <span class="skill">cnki-advanced-search <span class="tag">fallback · 高级筛选</span></span>
+        <span class="skill">econ-lit-search <span class="tag">--source econ-lit</span></span>
+      </div>
+    </div>
+
+    <!-- 左列：核验 + 下载 -->
+    <div class="col">
+      <div class="cluster blue">
+        <div class="ch">核验簇 <span class="c">Verify · 层 1</span></div>
+        <div class="call">调起：<b>layer 1</b> · <b>litdb add --bib</b></div>
+        <div class="row-inline">
+          <span class="skill">check-ref <span class="tag">真实性</span></span>
+          <span class="skill">citation-management <span class="tag">BibTeX</span></span>
+        </div>
+        <div class="arrownote">与 anysearch / OpenAlex 并行核对：DOI 是否真实、是否张冠李戴</div>
+      </div>
+      <div class="cluster teal">
+        <div class="ch">下载簇 <span class="c">Download</span></div>
+        <div class="call">调起：<b>cnki-download</b></div>
+        <div class="row-inline">
+          <span class="skill">cnki-download</span>
+          <span class="skill">OA 副本脚本 <span class="tag">待沉淀</span></span>
+        </div>
+        <div class="arrownote">复用已登录会话 · 不绕过验证码 · 校验 %PDF- 与 &gt;50KB</div>
+      </div>
+    </div>
+
+    <!-- 中心 orchestrator -->
+    <div class="orch">
+      <div class="oh">litdb.py <small>orchestrator · 唯一入口</small></div>
+      <div class="osub">18 个子命令 · 纯标准库 · 不访问网络</div>
+      <div class="groups">
+        <div class="grp">
+          <div class="gl">发现 · 路由</div>
+          <span class="cmd">discover</span><span class="cmd">ask</span><span class="cmd">doctor</span>
+        </div>
+        <div class="grp">
+          <div class="gl">结构 · 审计 · 生长</div>
+          <span class="cmd">init</span><span class="cmd">validate</span><span class="cmd">audit</span><span class="cmd">sync</span><span class="cmd">add</span><span class="cmd">grow</span>
+        </div>
+        <div class="grp">
+          <div class="gl">阅读 · 笔记</div>
+          <span class="cmd">brief</span><span class="cmd">readnote</span>
+        </div>
+        <div class="grp">
+          <div class="gl">综述 · 核验</div>
+          <span class="cmd">review</span><span class="cmd">cite-audit</span><span class="cmd">analyze</span><span class="cmd">index</span>
+        </div>
+        <div class="grp">
+          <div class="gl">产出</div>
+          <span class="cmd">report</span><span class="cmd">list</span><span class="cmd">export</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右列：阅读 -->
+    <div class="cluster orange">
+      <div class="ch">阅读簇 <span class="c">Reading · 为综述服务</span></div>
+      <div class="call">调起：<b>litdb readnote</b> · <b>litdb analyze</b></div>
+      <div class="row-inline">
+        <span class="skill">read2review-reading</span>
+        <span class="skill">read2review-notes</span>
+        <span class="skill">read2review-review</span>
+        <span class="skill">lit-analyst <span class="tag">15 维 · 理论建构</span></span>
+      </div>
+      <div class="arrownote"><b>边界：</b>read2review-reading 为综述服务（页边密码 + RCOS 行）；lit-analyst 为理论建构服务（批判性评价 + 跨篇横向比较）</div>
+    </div>
+
+    <!-- 写作簇 -->
+    <div class="cluster purple" style="grid-column: 1 / span 2;">
+      <div class="ch">写作簇 <span class="c">Writing · 写法层</span></div>
+      <div class="call">调起：<b>litdb review --weave</b> · <b>litdb cite-audit</b></div>
+      <div class="row-inline">
+        <span class="skill">lit-review-weave <span class="tag">四拍 · 声音斜坡 · 反检验</span></span>
+        <span class="skill">citation-audit-pointers <span class="tag">证据指针 · GoToR</span></span>
+      </div>
+      <div class="arrownote"><b>分工：</b>litdb-builder 产原料（brief + readnote + 证据卡）；写作 skill 负责写法与引用回指</div>
+    </div>
+
+    <!-- 已废弃 -->
+    <div class="cluster grey dep">
+      <div class="ch">已废弃 skill <span class="c">DEPRECATED</span></div>
+      <div class="row-inline">
+        <span class="skill">lit-review</span>
+        <span class="skill">literature-review</span>
+      </div>
+      <div class="note">保留全局调用入口，顶部 banner 指向 <b>lit-review-weave</b></div>
+    </div>
+
+  </div>
+
+  <div class="legend">
+    <span class="chip"><span class="swatch" style="border-color:#86efac;background:#f0fdf4"></span>检索簇</span>
+    <span class="chip"><span class="swatch" style="border-color:#93c5fd;background:#eff6ff"></span>核验簇</span>
+    <span class="chip"><span class="swatch" style="border-color:#5eead4;background:#f0fdfa"></span>下载簇</span>
+    <span class="chip"><span class="swatch" style="border-color:#fdba74;background:#fff7ed"></span>阅读簇</span>
+    <span class="chip"><span class="swatch" style="border-color:#d8b4fe;background:#faf5ff"></span>写作簇</span>
+    <span class="chip"><span class="swatch" style="border:2px dashed #9ca3af;background:#f9fafb"></span>已废弃（保留调用）</span>
+    <span class="sep">|</span>
+    <span>中心：<b>litdb.py</b> 唯一入口</span>
+    <span class="sep">|</span>
+    <span>「调起」= 该簇由哪个 litdb 子命令触发</span>
+  </div>
+</div>
+</body>
+</html>
