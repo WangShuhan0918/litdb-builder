@@ -44,8 +44,6 @@
   .purple { border-color: #d8b4fe; background: #faf5ff; }
   .purple .ch { color: #6b21a8; }
   .purple .skill { border-color: #d8b4fe; color: #6b21a8; }
-  .grey { border: 2px dashed #9ca3af; background: #f9fafb; }
-  .grey .ch { color: #4b5563; }
 
   /* 中心 orchestrator */
   .orch {
@@ -64,10 +62,6 @@
   .col { display: flex; flex-direction: column; gap: 14px; }
   .col .cluster { flex: 1; }
 
-  /* 废弃 */
-  .dep .skill { text-decoration: line-through; color: #6b7280; border-color: #d1d5db; background: #ffffff; text-decoration-thickness: 1.5px; }
-  .dep .note { font-size: 11.5px; color: #6b7280; margin-top: 6px; }
-  .dep .note b { color: #374151; }
 
   /* 箭头注记 */
   .arrownote { font-size: 11px; color: #6b7280; margin-top: 6px; }
@@ -168,7 +162,7 @@
     </div>
 
     <!-- 写作簇 -->
-    <div class="cluster purple" style="grid-column: 1 / span 2;">
+    <div class="cluster purple" style="grid-column: 1 / span 3;">
       <div class="ch">写作簇 <span class="c">Writing · 写法层</span></div>
       <div class="call">调起：<b>litdb review --weave</b> · <b>litdb cite-audit</b></div>
       <div class="row-inline">
@@ -176,16 +170,6 @@
         <span class="skill">citation-audit-pointers <span class="tag">证据指针 · GoToR</span></span>
       </div>
       <div class="arrownote"><b>分工：</b>litdb-builder 产原料（brief + readnote + 证据卡）；写作 skill 负责写法与引用回指</div>
-    </div>
-
-    <!-- 已废弃 -->
-    <div class="cluster grey dep">
-      <div class="ch">已废弃 skill <span class="c">DEPRECATED</span></div>
-      <div class="row-inline">
-        <span class="skill">lit-review</span>
-        <span class="skill">literature-review</span>
-      </div>
-      <div class="note">保留全局调用入口，顶部 banner 指向 <b>lit-review-weave</b></div>
     </div>
 
   </div>
@@ -196,7 +180,6 @@
     <span class="chip"><span class="swatch" style="border-color:#5eead4;background:#f0fdfa"></span>下载簇</span>
     <span class="chip"><span class="swatch" style="border-color:#fdba74;background:#fff7ed"></span>阅读簇</span>
     <span class="chip"><span class="swatch" style="border-color:#d8b4fe;background:#faf5ff"></span>写作簇</span>
-    <span class="chip"><span class="swatch" style="border:2px dashed #9ca3af;background:#f9fafb"></span>已废弃（保留调用）</span>
     <span class="sep">|</span>
     <span>中心：<b>litdb.py</b> 唯一入口</span>
     <span class="sep">|</span>
