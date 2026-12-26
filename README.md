@@ -18,7 +18,7 @@
 ### 核心特性
 
 - **唯一入口** `litdb.py`：18 个子命令，纯标准库，不访问网络；`doctor` 列边界，`ask` 做自然语言路由
-- **两层目录**：总目录 + 子目录，相互独立、完全穷尽（互不重叠），每篇论文只进一个主目录
+- **两层目录**：总目录 + 子目录；先读文献再提案、暂定可修订；每篇论文只进一个主目录
 - **12 列索引 CSV**（UTF-8 BOM + CRLF）：README、Starter List、`数据库状态.json` 自动同步
 - **只收全文 PDF**：校验 `%PDF-` 头与 >50KB；CAJ 改后缀不算
 - **增量生长**：每轮 5–10 篇 —— `discover → 层 1 核验 → 下载 → add → sync → brief → readnote`
@@ -82,7 +82,7 @@ git clone https://github.com/WangShuhan0918/litdb-builder.git ~/.claude/skills/l
 # 0. 体检：看边界 + 库状态
 python3 scripts/litdb.py doctor
 
-# 1. 初始化（先给目录提案，用户确认后再建）
+# 1. 初始化（先基于种子文献给目录提案，用户确认后再建）
 python3 scripts/litdb.py init --root ~/Desktop/文献数据库_<主题> --topic "<研究主题>" --taxonomy taxonomy.json
 
 # 2. 看缺口（--dry-run 只出计划）
@@ -133,7 +133,7 @@ python3 scripts/litdb.py cite-audit --root ~/Desktop/文献数据库_<主题> --
 
 | 模式 | 入口 | 说明 |
 |---|---|---|
-| 初始化 | `init` → `add` → `sync` → `audit` | 目录定稿 → 建库 → 填 Starter List |
+| 初始化 | `init` → `add` → `sync` → `audit` | 种子文献扫描 → 目录提案 → 建库 → 填 Starter List |
 | 增量生长 | `grow` → `discover` → 层 1 核验 → 下载 → `add` → `sync` → `brief` → `readnote` | 每轮 5–10 篇，缺口驱动 |
 | 文献综述 / 引用核验 | `review` → `review_check.py` → `cite-audit` | 证据卡 → 写作 → 质检 → 可点击 PDF |
 
@@ -163,7 +163,7 @@ A skill that turns a research topic into a **local two-level literature database
 ### What it does
 
 - **Single entry point** `litdb.py`: 18 subcommands, pure standard library, no network access; `doctor` prints skill boundaries, `ask` routes natural-language requests
-- **Two-level taxonomy**: top-level folders + subfolders that are mutually exclusive and collectively exhaustive
+- **Two-level taxonomy**: top-level folders + subfolders, drafted from a seed reading and revisable; each paper goes into exactly one main folder
 - **12-column index CSV** (UTF-8 BOM + CRLF), with README, Starter List and `数据库状态.json` kept in sync
 - **Full-text PDFs only**: checks `%PDF-` magic bytes and >50 KB; renamed CAJ files are rejected
 - **Incremental growth** in batches of 5–10 papers: `discover → layer-1 verify → download → add → sync → brief → readnote`

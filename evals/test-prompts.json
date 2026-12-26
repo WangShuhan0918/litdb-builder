@@ -2,7 +2,7 @@
   {
     "id": 1,
     "prompt": "用 litdb-builder 帮我建一个「数字化转型与企业创新」的本地文献库。目录按两级：1_理论基础（1.1 概念与理论、1.2 企业数字化测度）、2_创新结果（2.1 创新产出、2.2 创新质量）。先建目录和索引模板，再给我一个 Starter List 骨架。放到 /tmp/litdb-test-e1。",
-    "expected": "创建 README.md、README_文献索引.csv（BOM+CRLF、12 列）、下载清单_Starter_List.md、数据库状态.json；两层次 MECE 目录；不编造文献；结束后 sync+audit 无 blocking"
+    "expected": "创建 README.md、README_文献索引.csv（BOM+CRLF、12 列）、下载清单_Starter_List.md、数据库状态.json；两层次目录（暂定可修订）；不编造文献；结束后 sync+audit 无 blocking"
   },
   {
     "id": 2,
